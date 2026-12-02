@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from wosutil.app.events import EventBus
+from wosutil.utils import get_current_instance
 
 
 @dataclass(frozen=True)
@@ -17,10 +18,17 @@ class LogEntry:
     time: float
     level: str
     message: str
+    instance: Optional[int] = None
 
     def as_dict(self) -> dict:
         """Return a JSON-serializable representation."""
-        return {"seq": self.seq, "time": self.time, "level": self.level, "message": self.message}
+        return {
+            "seq": self.seq,
+            "time": self.time,
+            "level": self.level,
+            "message": self.message,
+            "instance": self.instance,
+        }
 
 
 class LogBuffer:
@@ -45,12 +53,22 @@ class LogBuffer:
     def observe(self, message, level="info") -> None:
         """Record a line emitted by :func:`wosutil.utils.log_message`.
 
+        The instance is read from the thread-local binding that
+        :func:`wosutil.utils.log_message` uses for the ``[i]`` prefix, so
+        views can filter by instance without parsing the message.
+
         Args:
             message: Log text.
             level: Log level name such as ``info`` or ``error``.
         """
         with self._lock:
-            entry = LogEntry(seq=self._next_seq, time=time.time(), level=level, message=str(message))
+            entry = LogEntry(
+                seq=self._next_seq,
+                time=time.time(),
+                level=level,
+                message=str(message),
+                instance=get_current_instance(),
+            )
             self._next_seq += 1
             self._entries.append(entry)
         if self._bus is not None:
