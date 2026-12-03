@@ -995,6 +995,33 @@ class TestWaydroidCommands(unittest.TestCase):
         with patch.object(backends.shutil, "which", return_value="/usr/bin/systemctl"), patch.object(backends, "run_process_robust", return_value=Mock(returncode=3)):
             self.assertFalse(backend._ensure_container_service(1))
 
+    def test_boot_state_detects_boot_and_a_rejected_host_key(self):
+        """ADB reports a lost host key as unauthorized instead of still booting."""
+        backend = waydroid_backend_helper(("default",))
+        connected = Mock(returncode=0, stdout="connected", stderr="")
+        with patch.object(backend.adb, "connect", return_value=connected), patch.object(backend.adb, "run", return_value=Mock(returncode=0, stdout="1\n", stderr="")):
+            self.assertEqual(backend._boot_state("192.168.240.112:5555"), "booted")
+        with (
+            patch.object(backend.adb, "connect", return_value=Mock(returncode=1, stdout="failed to authenticate to 192.168.240.112:5555", stderr="")),
+            patch.object(backend.adb, "run", return_value=Mock(returncode=1, stdout="", stderr="adb: device unauthorized.")),
+        ):
+            self.assertEqual(backend._boot_state("192.168.240.112:5555"), "unauthorized")
+
+    def test_check_adb_access_connects_to_a_running_instance(self):
+        """A running instance is connected before reading its authorization state."""
+        backend = waydroid_backend_helper(("default",), names={"default": {"name": "Mario"}})
+        devices = Mock(side_effect=[{}, {"192.168.240.112:5555": "unauthorized"}])
+        with (
+            patch.object(backend, "_adb_available", return_value=True),
+            patch.object(backend, "get_serial", return_value="192.168.240.112:5555"),
+            patch.object(backend, "_matching_processes", return_value=[object()]),
+            patch.object(backend.adb, "devices", devices),
+            patch.object(backend.adb, "connect") as connect,
+        ):
+            warnings = backend.check_adb_access()
+        connect.assert_called_once_with("192.168.240.112:5555")
+        self.assertTrue(any("Mario" in warning for warning in warnings))
+
 
 class TestWaydroidStart(unittest.TestCase):
     """The start flow waits for Android before reporting success."""
@@ -1038,6 +1065,22 @@ class TestWaydroidStart(unittest.TestCase):
         self.assertFalse(result)
         show_ui.assert_not_called()
         self.assertTrue(any("did not boot" in message for message, _level in logs))
+
+    def test_wait_until_booted_reports_an_unauthorized_host_key(self):
+        """A lost ADB key is reported once and the UI is shown to authorize it."""
+        logs = []
+        backend = waydroid_backend_helper(("default",), logs=logs)
+        with (
+            patch.object(backend, "get_serial", return_value="192.168.240.112:5555"),
+            patch.object(backend.adb, "connect", return_value=Mock(returncode=1, stdout="failed to authenticate to 192.168.240.112:5555", stderr="")),
+            patch.object(backend.adb, "run", return_value=Mock(returncode=1, stdout="", stderr="adb: device unauthorized.")),
+            patch.object(backend, "_show_ui") as show_ui,
+            patch.object(backends.time, "time", side_effect=[0, 0, 0, 0, 100]),
+            patch.object(backends.time, "sleep"),
+        ):
+            self.assertFalse(backend._wait_until_booted(0, timeout=60))
+        show_ui.assert_called_once_with(0)
+        self.assertTrue(any(level == "error" and "not authorized" in message for message, level in logs))
 
 
 class TestWaydroidWatcher(unittest.TestCase):
