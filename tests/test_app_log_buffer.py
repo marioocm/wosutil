@@ -3,7 +3,7 @@
 import unittest
 
 from wosutil.app.log_buffer import LogBuffer
-from wosutil.utils import add_log_observer, log_message, remove_log_observer
+from wosutil.utils import add_log_observer, instance_log_context, log_message, remove_log_observer
 
 
 class LogBufferTests(unittest.TestCase):
@@ -33,3 +33,17 @@ class LogBufferTests(unittest.TestCase):
         log_message("hello", "warning")
 
         self.assertEqual(received[-1], ("hello", "warning"))
+
+    def test_entries_keep_the_worker_instance(self):
+        """Per-instance filtering reads the tag instead of the message prefix."""
+        buffer = LogBuffer()
+        add_log_observer(buffer.observe)
+        self.addCleanup(remove_log_observer, buffer.observe)
+
+        with instance_log_context(2):
+            log_message("opening emulator", "info")
+        log_message("application event", "info")
+
+        entries = buffer.tail(2)
+        self.assertEqual([entry["instance"] for entry in entries], [2, None])
+        self.assertIn("[2] opening emulator", entries[0]["message"])
