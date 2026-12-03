@@ -1066,7 +1066,15 @@ class WaydroidBackend(_ConfigBackend):
         unauthorized = []
         for instance in self._instances:
             serial = self.get_serial(instance["index"])
-            if serial and devices.get(serial) == "unauthorized":
+            if not serial:
+                continue
+            # A running instance may not be connected yet, so connect before
+            # trusting the device list (stopped instances are left alone: their
+            # address would hang until the connect timeout).
+            if serial not in devices and (self._matching_processes(instance["index"]) or self._session_running(instance["index"])):
+                self.adb.connect(serial)
+                devices = self.adb.devices()
+            if devices.get(serial) == "unauthorized":
                 unauthorized.append(instance["display_name"])
         if unauthorized:
             warnings.append(
@@ -1082,11 +1090,21 @@ class WaydroidBackend(_ConfigBackend):
             return os.path.exists(self.adb_path)
         return shutil.which(self.adb_path) is not None
 
-    def _boot_completed(self, serial):
-        """Connect to an instance and return whether Android finished booting."""
-        self.adb.connect(serial)
+    def _boot_state(self, serial):
+        """Return ``booted``, ``unauthorized`` or ``waiting`` for a serial.
+
+        The ADB server only lists a TCP device after connecting to it, so every
+        poll connects first. A rejected host key shows up as "failed to
+        authenticate" on ``adb connect`` and as "unauthorized" on the command.
+        """
+        connect = self.adb.connect(serial)
         result = self.adb.run(serial, ["shell", "getprop", "sys.boot_completed"], timeout=10)
-        return bool(result is not None and result.returncode == 0 and result.stdout.strip() == "1")
+        output = "\n".join(f"{reply.stdout or ''}\n{reply.stderr or ''}" for reply in (connect, result) if reply is not None).lower()
+        if "unauthorized" in output or "failed to authenticate" in output:
+            return "unauthorized"
+        if result is not None and result.returncode == 0 and result.stdout.strip() == "1":
+            return "booted"
+        return "waiting"
 
     def _wait_until_booted(self, instance_index, process=None, timeout=WAYDROID_BOOT_TIMEOUT_SECONDS):
         """Poll until Android reports boot_completed or the session process dies.
@@ -1102,13 +1120,27 @@ class WaydroidBackend(_ConfigBackend):
         """
         deadline = time.time() + timeout
         next_notice = time.time() + 15
+        unauthorized_reported = False
         while time.time() < deadline:
             if process is not None and process.poll() is not None:
                 self.log(f"The Waydroid session process of instance {instance_index} exited with code {process.returncode}.", "error")
                 return False
             serial = self.get_serial(instance_index)
-            if serial and self._boot_completed(serial):
-                return True
+            if serial:
+                state = self._boot_state(serial)
+                if state == "booted":
+                    return True
+                if state == "unauthorized" and not unauthorized_reported:
+                    unauthorized_reported = True
+                    name = self._display_name(instance_index)
+                    self.log(
+                        f"ADB denied access to instance {name}: the host key is not authorized. "
+                        "Accept the 'Allow USB debugging' dialog in the instance window (check 'Always allow'), or write "
+                        "~/.android/adbkey.pub to /data/misc/adb/adb_keys, then restart the instance.",
+                        "error",
+                    )
+                    # Bring Android to the front so the authorization dialog can be accepted.
+                    self._show_ui(instance_index)
             if time.time() >= next_notice:
                 self.log(f"Still waiting for instance {self._display_name(instance_index)} to boot...", "debug")
                 next_notice = time.time() + 15
