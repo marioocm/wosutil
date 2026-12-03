@@ -1012,6 +1012,7 @@ class TestWaydroidCommands(unittest.TestCase):
         backend = waydroid_backend_helper(("default",), names={"default": {"name": "Mario"}})
         devices = Mock(side_effect=[{}, {"192.168.240.112:5555": "unauthorized"}])
         with (
+            patch.object(backend, "_adb_available", return_value=True),
             patch.object(backend, "get_serial", return_value="192.168.240.112:5555"),
             patch.object(backend, "_matching_processes", return_value=[object()]),
             patch.object(backend.adb, "devices", devices),
