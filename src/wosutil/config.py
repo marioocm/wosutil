@@ -94,6 +94,9 @@ LDPLAYER_INSTANCE_CONFIG_DIR = os.path.join(LDPLAYER_BASE_PATH, "vms", "config")
 WAYDROID_BASE_DIR = "/var/lib"
 WAYDROID_ADB_PATH = "adb"  # Resolved through PATH unless overridden in Preferences
 WAYDROID_LEASE_DIR = "/var/lib/misc"
+# Android's /data of each instance is bind-mounted from the user's data home
+# ($XDG_DATA_HOME/waydroid[.<id>]/data), so the authorized ADB keys live there.
+WAYDROID_DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
 WAYDROID_NAMES_FILE = os.path.join(_config_home(), "waydroid-instances.json")
 WAYDROID_ADB_PORT = 5555
 # Android runs at the 720x1280 resolution the templates expect; gamescope
@@ -131,6 +134,8 @@ ADB_PORT = "16384"  # Default ADB port for MuMu Global 12
 ADB_PORT_STEP = 32  # Port increment between consecutive MuMu instances
 LDPLAYER_ADB_PORT = 5555  # Default ADB port for LDPlayer instance 0
 LDPLAYER_ADB_PORT_STEP = 2  # Port increment between consecutive LDPlayer instances
+# Public key adb uses as this host; newer platform-tools honor ANDROID_USER_HOME.
+ADB_HOST_KEY_PATH = os.path.join(os.environ.get("ANDROID_USER_HOME") or os.path.join(os.path.expanduser("~"), ".android"), "adbkey.pub")
 
 # --- Game Configuration ---
 WHITEOUT_PACKAGE = "com.gof.global"
