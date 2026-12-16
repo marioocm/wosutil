@@ -23,6 +23,7 @@ from wosutil.emulator.emulator_manager import (
 )
 from wosutil.preferences import get_remember_schedule
 from wosutil.stop import ToolStopped, stop_signal
+from wosutil.tool.tasks.task_model import TaskState
 from wosutil.tool.tasks.task_schedule import (
     build_task_state,
     load_saved_tasks,
@@ -60,7 +61,7 @@ class InstanceState:
     """Runtime scheduling state of one instance."""
 
     profile_name: str
-    tasks: list = field(default_factory=list)
+    tasks: list[TaskState] = field(default_factory=list)
     current_task_name: str | None = None
     opening: bool = False
 
@@ -81,7 +82,7 @@ class InstanceRuntime:
         return self.thread is not None
 
 
-def pick_scheduled_task(task_state, now):
+def pick_scheduled_task(task_state: list[TaskState], now: float):
     """Choose the task to run or wait for, grouping close run times.
 
     Tasks aimed at the same instant (e.g. several events scheduled for 00:00
@@ -93,8 +94,7 @@ def pick_scheduled_task(task_state, now):
     time order.
 
     Args:
-        task_state (list): Running task state dicts with 'priority' and
-            'next_run_time' keys.
+        task_state (list): Running task states.
         now (float): Current timestamp.
 
     Returns:
@@ -103,19 +103,19 @@ def pick_scheduled_task(task_state, now):
         the timestamp the returned task becomes due. (None, None) when no
         task is scheduled.
     """
-    due = [t for t in task_state if t.get("next_run_time", 0) <= now]
+    due = [t for t in task_state if t.next_run_time <= now]
     if not due:
-        future = [t for t in task_state if t.get("next_run_time", 0) > now]
+        future = [t for t in task_state if t.next_run_time > now]
         if not future:
             return None, None
-        earliest = min(future, key=lambda t: t["next_run_time"])
-        return earliest, earliest["next_run_time"]
-    best = min(due, key=lambda t: t.get("priority", 99))
-    higher_future = [t for t in task_state if t.get("next_run_time", 0) > now and t.get("next_run_time", 0) <= now + TASK_GROUPING_WINDOW_SECONDS and t.get("priority", 99) < best.get("priority", 99)]
+        earliest = min(future, key=lambda t: t.next_run_time)
+        return earliest, earliest.next_run_time
+    best = min(due, key=lambda t: t.spec.priority)
+    higher_future = [t for t in task_state if t.next_run_time > now and t.next_run_time <= now + TASK_GROUPING_WINDOW_SECONDS and t.spec.priority < best.spec.priority]
     if not higher_future:
         return best, None
-    target = min(higher_future, key=lambda t: (t.get("priority", 99), t["next_run_time"]))
-    return target, target["next_run_time"]
+    target = min(higher_future, key=lambda t: (t.spec.priority, t.next_run_time))
+    return target, target.next_run_time
 
 
 class MultiInstanceToolController:
@@ -341,13 +341,13 @@ class MultiInstanceToolController:
 
         The caller must hold ``_state_lock``.
         """
-        return min((task.get("next_run_time", 0) for task in runtime.state.tasks), default=None)
+        return min((task.next_run_time for task in runtime.state.tasks), default=None)
 
     def _build_tasks(self, profile_name, saved_tasks, now):
         """Build the runtime task list of a profile, applying a saved schedule."""
         task_names = self.profiles.get(profile_name, [])
-        task_defs = sorted((self.task_definitions[name] for name in task_names if name in self.task_definitions), key=lambda task: task["priority"])
-        return build_task_state(task_defs, saved_tasks or {}, now)
+        task_specs = sorted((self.task_definitions[name] for name in task_names if name in self.task_definitions), key=lambda task: task.priority)
+        return build_task_state(task_specs, saved_tasks or {}, now)
 
     # --- Worker ---
 
@@ -480,15 +480,13 @@ class MultiInstanceToolController:
                 continue
 
             task = next_task
-            state.current_task_name = task.get("name", "?")
+            state.current_task_name = task.spec.name
             self.log_message(f"Executing task '{state.current_task_name}' on instance {index}...", "info")
             try:
-                result = task["function"](instance_index=index)
-                if isinstance(result, tuple) and len(result) == 2:
-                    result, new_reschedule = result
-                    if isinstance(new_reschedule, (int, float)) and new_reschedule > 0:
-                        task["reschedule_seconds"] = new_reschedule
-                if result:
+                result = task.spec.function(instance_index=index)
+                if result.reschedule_seconds is not None and result.reschedule_seconds > 0:
+                    task.reschedule_seconds = result.reschedule_seconds
+                if result.ok:
                     self.log_message(f"Task '{state.current_task_name}' completed successfully on instance {index}.", "success")
                 else:
                     self.log_message(f"Task '{state.current_task_name}' failed on instance {index}.", "warning")
@@ -496,12 +494,12 @@ class MultiInstanceToolController:
                 raise
             except Exception as e:
                 self.log_message(f"Exception while running task '{state.current_task_name}' on instance {index}: {e}", "error")
-            task["next_run_time"] = time.time() + task.get("reschedule_seconds", 60)
+            task.next_run_time = time.time() + task.reschedule_seconds
             # Tasks configured to run right after this one are due immediately
             # (the loop is serial per instance).
             for other in state.tasks:
-                if other.get("run_after") == task.get("id"):
-                    other["next_run_time"] = time.time()
+                if other.spec.run_after == task.spec.id:
+                    other.next_run_time = time.time()
             state.current_task_name = None
             self._persist_schedules()
             self.tool_should_stop.wait(timeout=2)

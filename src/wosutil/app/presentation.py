@@ -43,7 +43,7 @@ def get_next_task_info(state, now):
         if task is None:
             return None, None
         if wait_until is None:
-            task_name = task.get("name", "?")
+            task_name = task.spec.name
             # The task is due now (or at the end of the wait chain)
             return task_name, (None if sim_now == now else sim_now)
         sim_now = wait_until
@@ -72,13 +72,13 @@ def get_all_tasks_info(state, now):
     if not tasks:
         return []
 
-    ordered = sorted(tasks, key=lambda task: (task.get("next_run_time", 0), task.get("priority", 99)))
+    ordered = sorted(tasks, key=lambda task: (task.next_run_time, task.spec.priority))
 
     clusters = []
     cluster = []
     anchor = None
     for task in ordered:
-        task_time = task.get("next_run_time", 0)
+        task_time = task.next_run_time
         if cluster and task_time > anchor + TASK_GROUPING_WINDOW_SECONDS:
             clusters.append(cluster)
             cluster = []
@@ -91,10 +91,10 @@ def get_all_tasks_info(state, now):
 
     infos = []
     for cluster in clusters:
-        cluster.sort(key=lambda task: (task.get("priority", 99), task.get("next_run_time", 0)))
+        cluster.sort(key=lambda task: (task.spec.priority, task.next_run_time))
         for task in cluster:
-            remaining = max(0, int(task.get("next_run_time", 0) - now))
-            infos.append((task.get("name", "?"), remaining))
+            remaining = max(0, int(task.next_run_time - now))
+            infos.append((task.spec.name, remaining))
     return infos
 
 

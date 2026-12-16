@@ -33,6 +33,7 @@ from wosutil.preferences import (
     load_preferences,
     save_preferences,
 )
+from wosutil.tool.tasks.task_model import TaskSpec
 from wosutil.utils import safe_int
 
 EMULATOR_LABELS = {EMULATOR_MUMU: "MuMu Player", EMULATOR_BLUESTACKS: "BlueStacks", EMULATOR_LDPLAYER: "LDPlayer", EMULATOR_WAYDROID: "Waydroid (Linux)"}
@@ -90,18 +91,18 @@ class PreferencesResult:
     emulator_changed: bool = False
 
 
-def preferences_view(task_definitions: dict) -> dict:
+def preferences_view(task_definitions: dict[str, TaskSpec]) -> dict:
     """Return the current preference values in a view-friendly shape.
 
     Args:
         task_definitions: Task definitions used to order the priority list.
     """
     preferences = load_preferences()
-    ordered_tasks = sorted(task_definitions.values(), key=lambda task: task["priority"])
+    ordered_tasks = sorted(task_definitions.values(), key=lambda task: task.priority)
     return {
         "emulator": get_emulator(preferences),
         "emulator_paths": get_emulator_paths(preferences),
-        "task_order": [task["id"] for task in ordered_tasks],
+        "task_order": [task.id for task in ordered_tasks],
         "kill_beast_march": get_kill_beast_march(preferences),
         "kill_beast_march_set": get_kill_beast_march_assignment(preferences) is not None,
         "bear_trap_marches": get_bear_trap_marches(preferences),
@@ -116,7 +117,7 @@ def preferences_view(task_definitions: dict) -> dict:
     }
 
 
-def apply_preferences(values: dict, task_definitions: dict, log_message) -> PreferencesResult:
+def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_message) -> PreferencesResult:
     """Validate and persist the preferences form.
 
     The expected keys are the ones returned by :func:`preferences_view`, except
@@ -134,7 +135,7 @@ def apply_preferences(values: dict, task_definitions: dict, log_message) -> Pref
     preferences = load_preferences()
     previous_emulator = get_emulator(preferences)
     previous_emulator_paths = get_emulator_paths(preferences)
-    previous_priorities = {task_id: task["priority"] for task_id, task in task_definitions.items() if "priority" in task}
+    previous_priorities = {task_id: task.priority for task_id, task in task_definitions.items()}
 
     emulator = values.get("emulator")
     if emulator not in EMULATOR_LABELS:
@@ -172,7 +173,7 @@ def apply_preferences(values: dict, task_definitions: dict, log_message) -> Pref
             if task is None:
                 continue
             position += 1
-            task["priority"] = position
+            task.priority = position
             preferences["task_priorities"][task_id] = position
 
     kill_beast_default = get_kill_beast_march(preferences)
@@ -215,7 +216,7 @@ def apply_preferences(values: dict, task_definitions: dict, log_message) -> Pref
 
     if not save_preferences(preferences):
         for task_id, priority in previous_priorities.items():
-            task_definitions[task_id]["priority"] = priority
+            task_definitions[task_id].priority = priority
         log_message("Error saving preferences.", "error")
         return PreferencesResult(False, "Error saving preferences.")
 

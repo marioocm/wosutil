@@ -73,11 +73,12 @@ from wosutil.tool.tasks.task_helpers import (
     rescue_intel_survivor,
     start_pet_adventure_chests,
 )
+from wosutil.tool.tasks.task_model import TaskResult, TaskState
 from wosutil.tool.utc_time import get_cached_bear_hunt_times, get_cached_utc_time, get_seconds_until_utc_midnight, sync_utc_time
 from wosutil.utils import get_roi, get_template_path, log_message
 
 # --- TASKS ---
-# Each task must return True on success and False on failure.
+# Each task returns a TaskResult with the outcome and optional reschedule.
 
 
 def _midnight_reschedule(instance_index, fallback_seconds, *, success_prefix="Task will be rescheduled", fallback_prefix="No UTC clock available"):
@@ -98,18 +99,18 @@ def claim_idle_income(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        bool: True if successful, False otherwise.
+        TaskResult: Whether the task succeeded.
     """
     log_message("Attempting to claim idle income...", level="info")
     if not go_exploration_tab(instance_index):
-        return False
+        return TaskResult(False)
 
     click_on_coordinates(617, 866, instance_index)
     click_on_coordinates(360, 925, instance_index, delay=0.6)
 
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
-    return True
+    return TaskResult(True)
 
 
 def donate_to_alliance_tech(instance_index):
@@ -119,11 +120,11 @@ def donate_to_alliance_tech(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        bool: True if successful, False otherwise.
+        TaskResult: Whether the task succeeded.
     """
     log_message("Attempting to donate to alliance technology...", level="info")
     if not go_alliance_tab(instance_index):
-        return False
+        return TaskResult(False)
 
     click_on_coordinates(535, 935, instance_index)
 
@@ -131,14 +132,14 @@ def donate_to_alliance_tech(instance_index):
         log_message("Tech thumbnail NOT found. Aborting task.", level="warning")
         press_android_back_button(instance_index)
         press_android_back_button(instance_index)
-        return False
+        return TaskResult(False)
 
     long_press_on_coordinates(513, 1032, 5000, instance_index)  # 5 seconds
 
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
-    return True
+    return TaskResult(True)
 
 
 def turn_on_autojoin(instance_index):
@@ -148,11 +149,11 @@ def turn_on_autojoin(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        bool: True if successful, False otherwise.
+        TaskResult: Whether the task succeeded.
     """
     log_message("Attempting to turn on auto-join for alliance...", level="info")
     if not go_rally_tab(instance_index):
-        return False
+        return TaskResult(False)
 
     click_on_coordinates(360, 1225, instance_index)
     click_on_coordinates(434, 600, instance_index)
@@ -161,7 +162,7 @@ def turn_on_autojoin(instance_index):
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
-    return True
+    return TaskResult(True)
 
 
 def claim_island_idle(instance_index):
@@ -171,11 +172,11 @@ def claim_island_idle(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        bool: True if successful, False otherwise.
+        TaskResult: Whether the task succeeded.
     """
     log_message("Attempting to claim island idle income...", level="info")
     if not go_island(instance_index):
-        return False
+        return TaskResult(False)
 
     # Search for life essence
     found_any = False
@@ -186,7 +187,7 @@ def claim_island_idle(instance_index):
 
     if not essence_template_path or not essence_roi:
         go_cityworld(instance_index)
-        return False
+        return TaskResult(False)
 
     for _ in range(2):  # Try to click it up to 2 times
         essence_path = take_screenshot(instance_index)
@@ -221,10 +222,10 @@ def claim_island_idle(instance_index):
     if not found_any:
         log_message("No life essence found on the island. Task failed.", level="warning")
         go_cityworld(instance_index)
-        return False
+        return TaskResult(False)
 
     go_cityworld(instance_index)
-    return True
+    return TaskResult(True)
 
 
 def claim_mail(instance_index):
@@ -234,11 +235,11 @@ def claim_mail(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        bool: True if successful, False otherwise.
+        TaskResult: Whether the task succeeded.
     """
     log_message("Attempting to claim mail rewards...", level="info")
     if not ensure_city_screen(instance_index):
-        return False
+        return TaskResult(False)
 
     # Click sequence to navigate and claim mail
     click_on_coordinates(665, 1050, instance_index)
@@ -252,7 +253,7 @@ def claim_mail(instance_index):
     click_on_coordinates(560, 1240, instance_index, clicks=3)
 
     press_android_back_button(instance_index)
-    return True
+    return TaskResult(True)
 
 
 def claim_alliance_chests(instance_index):
@@ -262,11 +263,11 @@ def claim_alliance_chests(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        bool: True if successful, False otherwise.
+        TaskResult: Whether the task succeeded.
     """
     log_message("Attempting to claim alliance chests...", level="info")
     if not go_alliance_tab(instance_index):
-        return False
+        return TaskResult(False)
 
     # Click on chest icon
     click_on_coordinates(535, 668, instance_index)
@@ -285,7 +286,7 @@ def claim_alliance_chests(instance_index):
     # Android back button 2 times
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
-    return True
+    return TaskResult(True)
 
 
 def claim_triumph(instance_index):
@@ -295,11 +296,11 @@ def claim_triumph(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        bool: True if successful, False otherwise.
+        TaskResult: Whether the task succeeded.
     """
     log_message("Attempting to claim triumph rewards...", level="info")
     if not go_alliance_tab(instance_index):
-        return False
+        return TaskResult(False)
 
     click_on_coordinates(360, 1205, instance_index)
     click_on_coordinates(360, 460, instance_index)
@@ -308,7 +309,7 @@ def claim_triumph(instance_index):
     click_on_coordinates(360, 38, instance_index, clicks=3)
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
-    return True
+    return TaskResult(True)
 
 
 def claim_recruit_hero_free_chest(instance_index):
@@ -323,11 +324,12 @@ def claim_recruit_hero_free_chest(instance_index):
     7. Reads countdown timer on screen using read_screen_time.
     8. Presses back twice to return to the main screen.
 
-    Returns (True/False, seconds_until_reschedule).
+    Returns:
+        TaskResult: Outcome and seconds until reschedule.
     """
     log_message("Attempting to claim free hero chests on the recruit hero chest screen...", level="info")
     if not ensure_city_screen(instance_index):
-        return False, 2 * 60 * 60
+        return TaskResult(False, 2 * 60 * 60)
 
     # Navigate to the recruit hero chest screen
     click_on("heroes", instance_index)
@@ -338,7 +340,7 @@ def claim_recruit_hero_free_chest(instance_index):
         log_message("Could not reach the recruit hero chest screen, aborting task.", level="warning")
         press_android_back_button(instance_index)
         press_android_back_button(instance_index)
-        return False, 2 * 60 * 60
+        return TaskResult(False, 2 * 60 * 60)
 
     # Take screenshot and search for free chests
     screenshot_path = take_screenshot(instance_index)
@@ -349,7 +351,7 @@ def claim_recruit_hero_free_chest(instance_index):
         log_message("Could not get screenshot, template, or ROI for free hero chests.", level="error")
         press_android_back_button(instance_index)
         press_android_back_button(instance_index)
-        return False, 2 * 60 * 60
+        return TaskResult(False, 2 * 60 * 60)
 
     chests = find_multiple_templates(template_path, screenshot_path, roi=roi)
     delete_temp_screenshot(screenshot_path)
@@ -368,7 +370,7 @@ def claim_recruit_hero_free_chest(instance_index):
         log_message("Could not return to the recruit hero chest screen to read the timer, using default value (2 hours).", level="warning")
         press_android_back_button(instance_index)
         press_android_back_button(instance_index)
-        return False, 2 * 60 * 60
+        return TaskResult(False, 2 * 60 * 60)
 
     # Read the countdown timer on screen
     seconds = read_screen_time(instance_index, roi=get_roi("recruit_free_chest_timer"), debug_label="recruit_free_chest_timer")
@@ -382,7 +384,7 @@ def claim_recruit_hero_free_chest(instance_index):
     # Return to main screen
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
-    return True, reschedule
+    return TaskResult(True, reschedule)
 
 
 def claim_storehouse_stamina(instance_index):
@@ -394,11 +396,12 @@ def claim_storehouse_stamina(instance_index):
     4. Searches for a timer using read_screen_time.
     5. Presses the back button to return to the main menu.
 
-    Returns (True/False, reschedule_seconds).
+    Returns:
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim storehouse 120 stamina...", level="info")
     if not ensure_city_screen(instance_index):
-        return False
+        return TaskResult(False)
 
     click_on("stamina", instance_index, delay=0.7)
 
@@ -413,10 +416,10 @@ def claim_storehouse_stamina(instance_index):
         reschedule = seconds
     else:
         log_message("No timer detected on screen, using default value (4 hours).", level="warning")
-        return False
+        return TaskResult(False)
 
     press_android_back_button(instance_index)
-    return True, reschedule
+    return TaskResult(True, reschedule)
 
 
 def claim_nomadic_shop_rss_and_vip(instance_index):
@@ -437,15 +440,15 @@ def claim_nomadic_shop_rss_and_vip(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        tuple: (True/False, reschedule_seconds)
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim nomadic shop resources and VIP...", level="info")
     if not go_shop(instance_index):
-        return False, 10 * 60 * 60
+        return TaskResult(False, 10 * 60 * 60)
 
     if not click_on_text("Nomadic", instance_index, roi="shop_tabs", delay=1.0):
         log_message("Nomadic shop tab NOT found. Aborting.", level="warning")
-        return False, 10 * 60 * 60
+        return TaskResult(False, 10 * 60 * 60)
 
     # Define the resources to search for
     resources = ["nomadic_shop_iron", "nomadic_shop_coal", "nomadic_shop_wood", "nomadic_shop_meat", "nomadic_shop_vip"]
@@ -459,7 +462,7 @@ def claim_nomadic_shop_rss_and_vip(instance_index):
         screenshot_path = take_screenshot(instance_index)
         if not screenshot_path:
             log_message("Could not take screenshot for resource search.", level="error")
-            return False, 10 * 60 * 60
+            return TaskResult(False, 10 * 60 * 60)
 
         try:
             clicked_resource = None
@@ -496,7 +499,7 @@ def claim_nomadic_shop_rss_and_vip(instance_index):
         log_message("No free refresh button found, finishing task.", level="info")
         reschedule = _midnight_reschedule(instance_index, 10 * 60 * 60)
         press_android_back_button(instance_index)
-        return True, reschedule
+        return TaskResult(True, reschedule)
 
 
 def claim_mystery_shop(instance_index):
@@ -516,15 +519,15 @@ def claim_mystery_shop(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        tuple: (True/False, reschedule_seconds)
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim mystery shop items...", level="info")
     if not go_shop(instance_index):
-        return False, 10 * 60 * 60
+        return TaskResult(False, 10 * 60 * 60)
 
     if not click_on_text("Mystery", instance_index, roi="shop_tabs", delay=1.0):
         log_message("Mystery shop tab NOT found. Aborting.", level="warning")
-        return False, 10 * 60 * 60
+        return TaskResult(False, 10 * 60 * 60)
 
     items_roi = (0, 375, 710, 817)
     refresh_roi = (403, 146, 317, 343)
@@ -548,7 +551,7 @@ def claim_mystery_shop(instance_index):
         screenshot_path = take_screenshot(instance_index)
         if not screenshot_path:
             log_message("Could not take screenshot for item search.", level="error")
-            return False, 10 * 60 * 60
+            return TaskResult(False, 10 * 60 * 60)
 
         try:
             clicked_item = None
@@ -580,7 +583,7 @@ def claim_mystery_shop(instance_index):
         log_message("No free refresh button found, finishing task.", level="info")
         reschedule = _midnight_reschedule(instance_index, 10 * 60 * 60)
         press_android_back_button(instance_index)
-        return True, reschedule
+        return TaskResult(True, reschedule)
 
 
 def claim_vip_daily_rewards(instance_index):
@@ -593,11 +596,12 @@ def claim_vip_daily_rewards(instance_index):
     5. Reschedules to the next 00:00 UTC on the game clock (12 hours as a
        fallback when the UTC clock was not read yet).
 
-    Returns (True/False, reschedule_seconds).
+    Returns:
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim VIP daily rewards...", level="info")
     if not ensure_city_screen(instance_index):
-        return False, 12 * 60 * 60
+        return TaskResult(False, 12 * 60 * 60)
 
     click_on("vip", instance_index, delay=0.7)
     click_on_coordinates(628, 282, instance_index, delay=2)
@@ -606,7 +610,7 @@ def claim_vip_daily_rewards(instance_index):
 
     reschedule = _midnight_reschedule(instance_index, 12 * 60 * 60)
     press_android_back_button(instance_index)
-    return True, reschedule
+    return TaskResult(True, reschedule)
 
 
 def claim_tundra_trek_supplies(instance_index):
@@ -620,11 +624,12 @@ def claim_tundra_trek_supplies(instance_index):
        if no timer is found or if it is longer than 12 hours.
     6. Presses back twice.
 
-    Returns (True/False, reschedule_seconds).
+    Returns:
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim tundra trek supplies...", level="info")
     if not go_tundra_trek(instance_index):
-        return False, 6 * 60 * 60
+        return TaskResult(False, 6 * 60 * 60)
 
     end_tundra_trek_idle_if_active(instance_index)
 
@@ -643,7 +648,7 @@ def claim_tundra_trek_supplies(instance_index):
 
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
-    return True, reschedule
+    return TaskResult(True, reschedule)
 
 
 def start_tundra_trek_idle(instance_index):
@@ -654,20 +659,20 @@ def start_tundra_trek_idle(instance_index):
     3. Searches for the 'Idle' text in the idle button ROI and clicks it.
 
     Returns:
-        bool: True if the idle button was clicked, False otherwise.
+        TaskResult: True if the idle button was clicked, False otherwise.
     """
     log_message("Attempting to click tundra trek idle button...", level="info")
     if not go_tundra_trek(instance_index):
-        return False
+        return TaskResult(False)
 
     end_tundra_trek_idle_if_active(instance_index)
 
     if not click_on_text("Idle", instance_index, roi="tundra_trek_idle"):
         log_message("Tundra trek idle button NOT found.", level="warning")
-        return False
+        return TaskResult(False)
 
     click_on_coordinates(362, 877, instance_index)
-    return True
+    return TaskResult(True)
 
 
 def _share_ally_treasures(instance_index):
@@ -719,11 +724,11 @@ def claim_pet_adventure_ally_treasure(instance_index):
        fallback when the UTC clock was not read yet).
 
     Returns:
-        tuple: (True/False, reschedule_seconds)
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim pet adventure ally treasure...", level="info")
     if not go_pet_adventure(instance_index):
-        return False, 12 * 60 * 60
+        return TaskResult(False, 12 * 60 * 60)
 
     click_on_coordinates(634, 1201, instance_index, delay=1.0)
     _share_ally_treasures(instance_index)
@@ -734,7 +739,7 @@ def claim_pet_adventure_ally_treasure(instance_index):
     click_on_coordinates(363, 1083, instance_index)
     click_on_coordinates(359, 1254, instance_index, clicks=3)
     press_android_back_button(instance_index)
-    return True, _midnight_reschedule(instance_index, 12 * 60 * 60)
+    return TaskResult(True, _midnight_reschedule(instance_index, 12 * 60 * 60))
 
 
 PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS = 5 * 60 * 60  # Default reschedule (chest 3 takes 5h)
@@ -770,17 +775,17 @@ def _detect_pet_adventure_chests_with_retry(instance_index):
 
 
 def _finish_pet_adventure_starts(instance_index, result):
-    """Closes the task after starting chests and returns the result tuple.
+    """Closes the task after starting chests and returns its result.
 
     Presses the two closing Android back buttons, and maps the start result
-    ("done", "no_attempts" or "failed") to a (success, reschedule) tuple.
+    ("done", "no_attempts" or "failed") to a TaskResult.
 
     Args:
         instance_index (int): Emulator instance index.
         result (str): Result of start_pet_adventure_chests.
 
     Returns:
-        tuple: (bool, reschedule_seconds).
+        TaskResult: Outcome and reschedule seconds.
     """
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
@@ -791,11 +796,11 @@ def _finish_pet_adventure_starts(instance_index, result):
             success_prefix="Daily chest attempts exhausted, rescheduling",
             fallback_prefix="Daily chest attempts exhausted and no UTC clock available",
         )
-        return True, reschedule
+        return TaskResult(True, reschedule)
     if result == "failed":
         log_message("Failed to start the pet adventure chests. Aborting task.", level="warning")
-        return False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS
-    return True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS
+        return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
+    return TaskResult(True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
 
 def send_pet_adventure_chests(instance_index):
@@ -820,7 +825,8 @@ def send_pet_adventure_chests(instance_index):
     hides the pet adventure icon from the side menu, in which case the same
     midnight reschedule applies.
 
-    Returns (True/False, reschedule_seconds).
+    Returns:
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to send pet adventure chests...", level="info")
     if not go_pet_adventure(instance_index):
@@ -833,11 +839,11 @@ def send_pet_adventure_chests(instance_index):
             success_prefix="Pet adventure icon NOT found in side menu (daily attempts exhausted), rescheduling",
             fallback_prefix="Pet adventure icon NOT found in side menu and no UTC clock available",
         )
-        return True, reschedule
+        return TaskResult(True, reschedule)
 
     if not is_game_on_pet_adventure_screen(instance_index):
         log_message("Not on the pet adventure screen after navigating. Aborting task.", level="warning")
-        return False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS
+        return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
     for _ in range(PET_ADVENTURE_CHESTS_MAX_LOOP_ITERATIONS):
         stop_signal.check()
@@ -847,7 +853,7 @@ def send_pet_adventure_chests(instance_index):
             log_message(f"Detected {len(chests) if chests else 0} pet adventure chests, expected 3. Aborting task.", level="warning")
             press_android_back_button(instance_index)
             press_android_back_button(instance_index)
-            return False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS
+            return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
         # Step 1: open a chest 3 that is ready, then re-detect (a new chest appeared)
         chest3_ready = next((c for c in chests if c["type"] == 3 and c["state"] == "ready"), None)
@@ -860,7 +866,7 @@ def send_pet_adventure_chests(instance_index):
                 log_message("Could not open the ready chest 3, aborting task.", level="warning")
                 press_android_back_button(instance_index)
                 press_android_back_button(instance_index)
-                return False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS
+                return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
             continue
 
         # Step 2: a chest 3 is on screen (starting or filling): start every startable chest
@@ -881,7 +887,7 @@ def send_pet_adventure_chests(instance_index):
                 log_message("Could not open the ready pet adventure chest, aborting task.", level="warning")
                 press_android_back_button(instance_index)
                 press_android_back_button(instance_index)
-                return False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS
+                return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
             continue  # a chest 3 may have appeared, re-detect it
 
         # Step 4: no chest 3 and nothing ready: start the remaining startable chests
@@ -893,12 +899,12 @@ def send_pet_adventure_chests(instance_index):
         log_message("Nothing to do with the pet adventure chests, rescheduling in 5 hours.", level="info")
         press_android_back_button(instance_index)
         press_android_back_button(instance_index)
-        return True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS
+        return TaskResult(True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
     log_message("Pet adventure chests task exceeded its safety bound and aborted.", level="warning")
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
-    return False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS
+    return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
 
 PET_SKILL_RESCHEDULE_SECONDS = 6 * 60 * 60  # Default reschedule when no timer is detected
@@ -924,11 +930,12 @@ def activate_daily_pet_skills(instance_index):
     6. When no skill is ready, reads the remaining timers and reschedules with the
        shortest one, or 6 hours when no timer is detected.
 
-    Returns (True/False, reschedule_seconds).
+    Returns:
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to activate daily pet skills...", level="info")
     if not go_pet_skill(instance_index):
-        return False, PET_SKILL_RESCHEDULE_SECONDS
+        return TaskResult(False, PET_SKILL_RESCHEDULE_SECONDS)
 
     ox_gathered = False
 
@@ -937,7 +944,7 @@ def activate_daily_pet_skills(instance_index):
 
         if not ensure_pet_skill_screen(instance_index):
             log_message("Not on the pet skill screen, aborting task.", level="warning")
-            return False, PET_SKILL_RESCHEDULE_SECONDS
+            return TaskResult(False, PET_SKILL_RESCHEDULE_SECONDS)
 
         if not ox_gathered and is_game_on_screen(instance_index, "pet_skill_ox_active", "pet_skill_ox_timer"):
             press_android_back_button(instance_index)
@@ -949,10 +956,10 @@ def activate_daily_pet_skills(instance_index):
                 log_message("Could not start the ox gathering march; continuing with the remaining pet skills.", level="warning")
             else:
                 log_message(f"Ox gathering march sent; rescheduling pet skills in {march_walking_time} seconds to check the ox timer.", level="info")
-                return True, march_walking_time
+                return TaskResult(True, march_walking_time)
             if not go_pet_skill(instance_index):
                 log_message("Could not return to the pet skill screen after gathering.", level="warning")
-                return False, PET_SKILL_RESCHEDULE_SECONDS
+                return TaskResult(False, PET_SKILL_RESCHEDULE_SECONDS)
             continue
 
         # Try to activate a pet skill
@@ -993,7 +1000,7 @@ def activate_daily_pet_skills(instance_index):
             log_message("No timers detected on screen, using default value (6 hours).", level="warning")
 
         press_android_back_button(instance_index)
-        return True, reschedule
+        return TaskResult(True, reschedule)
 
 
 def train_troops(instance_index):
@@ -1007,22 +1014,23 @@ def train_troops(instance_index):
     4. Reschedules with the shortest readable training timer, or 6 hours when
        no camp reports a timer.
 
-    Returns (True/False, reschedule_seconds).
+    Returns:
+        TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to promote or train troops...", level="info")
     if not go_sidemenu_city(instance_index):
-        return False, 6 * 60 * 60
+        return TaskResult(False, 6 * 60 * 60)
 
     if not click_on_text("Infantry", instance_index, roi="sidemenu", delay=3):
         log_message("Infantry camp entry NOT found in side menu. Aborting.", level="warning")
-        return False, 6 * 60 * 60
+        return TaskResult(False, 6 * 60 * 60)
 
     click_on_coordinates(359, 578, instance_index, delay=0.5, clicks=4)
 
     if not click_on_template("train_troop", instance_index, delay=1.0):
         log_message("Train troop button NOT found. Aborting.", level="warning")
         press_android_back_button(instance_index)
-        return False, 6 * 60 * 60
+        return TaskResult(False, 6 * 60 * 60)
 
     # Infantry camp is shown by default after opening the screen.
     timers = [_train_troop_camp(instance_index)]
@@ -1040,7 +1048,7 @@ def train_troops(instance_index):
         log_message("No training timer detected, using default value (6 hours).", level="warning")
 
     press_android_back_button(instance_index)
-    return True, reschedule
+    return TaskResult(True, reschedule)
 
 
 def _read_intel_reschedule(instance_index):
@@ -1088,11 +1096,11 @@ def do_intel_missions(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        tuple: (True, reschedule_seconds)
+        TaskResult: Outcome and reschedule seconds.
     """
     if get_intel_mode() == INTEL_MODE_EXECUTE_ALL:
         success = execute_all_intel_missions(instance_index)
-        return success, _read_intel_reschedule(instance_index)
+        return TaskResult(success, _read_intel_reschedule(instance_index))
 
     while True:
         # Highest priority: kill the beast whenever it is available
@@ -1135,7 +1143,7 @@ def do_intel_missions(instance_index):
                     f"Waiting for the beast march to return, rescheduling in {remaining:.0f}s to do other tasks.",
                     level="info",
                 )
-                return True, remaining
+                return TaskResult(True, remaining)
     # When there are no more beasts, try survivors and exploration until none are left
     while True:
         did_any = False
@@ -1146,7 +1154,7 @@ def do_intel_missions(instance_index):
         if not did_any:
             break
     # Only trust the intel refresh timer when on the intel screen and the read is plausible
-    return True, _read_intel_reschedule(instance_index)
+    return TaskResult(True, _read_intel_reschedule(instance_index))
 
 
 # --- Bear trap ---
@@ -1194,11 +1202,10 @@ def play_bear_trap(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        bool or tuple: True (or (True, seconds)) when the task ran or was
-            scheduled for an upcoming bear hunt, False otherwise. The tuple
-            form reschedules the task so it runs exactly BEAR_TRAP_PREP_SECONDS
-            before the hunt starts, or in BEAR_TRAP_SCHEDULE_RETRY_SECONDS
-            when no hunt time was seen.
+        TaskResult: True when the task ran or was scheduled for an upcoming
+            bear hunt, False otherwise. The reschedule places the task exactly
+            BEAR_TRAP_PREP_SECONDS before the hunt starts, or retries in
+            BEAR_TRAP_SCHEDULE_RETRY_SECONDS when no hunt time was seen.
     """
     now = time.time()
     bear_hunts = get_cached_bear_hunt_times(instance_index)
@@ -1217,7 +1224,7 @@ def play_bear_trap(instance_index):
             log_message("Bear Hunt schedule not available, skipping the bear trap until its time is seen in the task list.", level="warning")
         else:
             log_message("No upcoming Bear Hunt in the schedule, retrying later.", level="warning")
-        return True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS
+        return TaskResult(True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS)
     else:
         prep_at = hunt_start - BEAR_TRAP_PREP_SECONDS
         if now < prep_at:
@@ -1226,7 +1233,7 @@ def play_bear_trap(instance_index):
                 f"Bear Hunt starts at {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(hunt_start))}, preparing in {wait:.0f} seconds.",
                 level="info",
             )
-            return True, wait
+            return TaskResult(True, wait)
 
         log_message(
             f"Bear Hunt window ({BEAR_TRAP_DURATION_SECONDS // 60} min) starting at {time.strftime('%H:%M:%S UTC', time.gmtime(hunt_start))}, preparing...",
@@ -1235,7 +1242,7 @@ def play_bear_trap(instance_index):
         played = _bear_trap_prepare_and_join(instance_index, end=hunt_start + BEAR_TRAP_DURATION_SECONDS)
 
     if not played:
-        return False, BEAR_TRAP_SCHEDULE_RETRY_SECONDS
+        return TaskResult(False, BEAR_TRAP_SCHEDULE_RETRY_SECONDS)
     return _reschedule_after_bear_hunt(instance_index)
 
 
@@ -1250,8 +1257,9 @@ def _reschedule_after_bear_hunt(instance_index):
         instance_index (int): Emulator instance index.
 
     Returns:
-        tuple: (True, seconds) until the preparation of the next Bear Hunt,
-            or (True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS) when none is known.
+        TaskResult: Success with the seconds until the preparation of the
+            next Bear Hunt, or BEAR_TRAP_SCHEDULE_RETRY_SECONDS when none is
+            known.
     """
     log_message("Bear Hunt window over, re-reading the task list schedule...", level="info")
     sync_utc_time(instance_index)
@@ -1259,13 +1267,13 @@ def _reschedule_after_bear_hunt(instance_index):
     next_hunt = _next_bear_hunt_start(get_cached_bear_hunt_times(instance_index), now)
     if next_hunt is None:
         log_message("No upcoming Bear Hunt in the schedule, retrying later.", level="warning")
-        return True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS
+        return TaskResult(True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS)
     wait = next_hunt - BEAR_TRAP_PREP_SECONDS - now
     log_message(
         f"Next Bear Hunt starts at {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(next_hunt))}, preparing in {max(0.0, wait):.0f} seconds.",
         level="info",
     )
-    return True, max(0.0, wait)
+    return TaskResult(True, max(0.0, wait))
 
 
 def _next_bear_hunt_start(bear_hunt_times, now):
@@ -1295,7 +1303,7 @@ def _next_bear_hunt_start(bear_hunt_times, now):
     return min(window_starts) if window_starts else None
 
 
-def reconcile_bear_trap_schedule(instance_index, tasks, now=None):
+def reconcile_bear_trap_schedule(instance_index, tasks: list[TaskState], now=None):
     """Move a stale bear trap schedule forward to the next known hunt.
 
     The task list read when an instance is opened is the source of truth for
@@ -1306,7 +1314,7 @@ def reconcile_bear_trap_schedule(instance_index, tasks, now=None):
 
     Args:
         instance_index (int): Emulator instance index.
-        tasks (list): Running task state dicts.
+        tasks (list): Running task states.
         now (float, optional): Current epoch seconds. If None, uses time.time().
 
     Returns:
@@ -1316,14 +1324,13 @@ def reconcile_bear_trap_schedule(instance_index, tasks, now=None):
     hunt_start = _next_bear_hunt_start(get_cached_bear_hunt_times(instance_index), now)
     if hunt_start is None:
         return False
-    task = next((task for task in tasks if task.get("id") == "play_bear_trap"), None)
+    task = next((task for task in tasks if task.spec.id == "play_bear_trap"), None)
     if task is None:
         return False
-    current = task.get("next_run_time", 0)
     expected = max(now, hunt_start - BEAR_TRAP_PREP_SECONDS)
-    if not isinstance(current, (int, float)) or expected >= current:
+    if expected >= task.next_run_time:
         return False
-    task["next_run_time"] = expected
+    task.next_run_time = expected
     log_message(
         f"Bear trap schedule corrected to {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(hunt_start))}, preparing in {max(0.0, expected - now):.0f} seconds.",
         level="info",

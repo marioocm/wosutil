@@ -9,6 +9,7 @@ from wosutil.tool.tasks.task_automation import (
     claim_pet_adventure_ally_treasure,
     claim_vip_daily_rewards,
 )
+from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.utc_time import (
     _TASK_LIST_POPUP_MAX_CLOSES,
     clear_cached_utc_times,
@@ -379,7 +380,7 @@ class TestTasksRescheduleToUtcMidnight(unittest.TestCase):
             patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight", return_value=43200.0),
         ):
             result = claim_pet_adventure_ally_treasure(0)
-        self.assertEqual(result, (True, 43200.0))
+        self.assertEqual(result, TaskResult(True, 43200.0))
 
     def test_claim_vip_daily_rewards_returns_utc_midnight(self):
         """The VIP daily rewards task reschedules to the next 00:00 UTC on success."""
@@ -391,25 +392,25 @@ class TestTasksRescheduleToUtcMidnight(unittest.TestCase):
             patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight", return_value=3600.0),
         ):
             result = claim_vip_daily_rewards(0)
-        self.assertEqual(result, (True, 3600.0))
+        self.assertEqual(result, TaskResult(True, 3600.0))
 
     def test_pet_adventure_no_attempts_returns_utc_midnight(self):
         """Exhausted daily chest attempts reschedule to the next 00:00 UTC."""
         with patch("wosutil.tool.tasks.task_automation.press_android_back_button"), patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight", return_value=7777.0):
             result = _finish_pet_adventure_starts(0, "no_attempts")
-        self.assertEqual(result, (True, 7777.0))
+        self.assertEqual(result, TaskResult(True, 7777.0))
 
     def test_pet_adventure_failed_keeps_default_reschedule(self):
         """A failed chest start keeps the default 5h reschedule."""
         with patch("wosutil.tool.tasks.task_automation.press_android_back_button"):
             result = _finish_pet_adventure_starts(0, "failed")
-        self.assertEqual(result, (False, 5 * 60 * 60))
+        self.assertEqual(result, TaskResult(False, 5 * 60 * 60))
 
     def test_pet_adventure_done_keeps_default_reschedule(self):
         """A clean start keeps the default 5h reschedule (filling chests)."""
         with patch("wosutil.tool.tasks.task_automation.press_android_back_button"):
             result = _finish_pet_adventure_starts(0, "done")
-        self.assertEqual(result, (True, 5 * 60 * 60))
+        self.assertEqual(result, TaskResult(True, 5 * 60 * 60))
 
 
 if __name__ == "__main__":

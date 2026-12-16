@@ -19,6 +19,7 @@ from wosutil.tool.tasks.task_helpers import (
     start_pet_adventure_chest,
     start_pet_adventure_chests,
 )
+from wosutil.tool.tasks.task_model import TaskResult
 
 
 class TestMergePetAdventureChestMatches(unittest.TestCase):
@@ -434,7 +435,7 @@ class TestSendPetAdventureChestsReschedule(unittest.TestCase):
         self.go_pet_adventure.return_value = False
         self.midnight.return_value = 12345.0
         result = send_pet_adventure_chests(0)
-        self.assertEqual(result, (True, 12345.0))
+        self.assertEqual(result, TaskResult(True, 12345.0))
         self.midnight.assert_called_once_with(0, fallback=PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS)
 
     def test_uses_daily_limit_fallback_when_no_utc_clock(self):
@@ -442,7 +443,7 @@ class TestSendPetAdventureChestsReschedule(unittest.TestCase):
         self.go_pet_adventure.return_value = False
         self.midnight.return_value = PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS
         result = send_pet_adventure_chests(0)
-        self.assertEqual(result, (True, PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS))
+        self.assertEqual(result, TaskResult(True, PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS))
 
     def test_keeps_five_hour_reschedule_when_side_menu_opens(self):
         """The 5-hour reschedule is untouched when navigation succeeds."""
@@ -450,7 +451,7 @@ class TestSendPetAdventureChestsReschedule(unittest.TestCase):
         self.is_on_screen.return_value = False
         result = send_pet_adventure_chests(0)
         # Not on the pet adventure screen after navigating keeps the 5h schedule
-        self.assertEqual(result, (False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
+        self.assertEqual(result, TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
 
 
 class TestSendPetAdventureChestsRetryDetection(unittest.TestCase):
@@ -497,14 +498,14 @@ class TestSendPetAdventureChestsRetryDetection(unittest.TestCase):
             [self._chest(100, 200, 2, "start"), self._chest(300, 500, 1, "start"), self._chest(500, 800, 1, "start")],
         ]
         result = send_pet_adventure_chests(0)
-        self.assertEqual(result, (True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
+        self.assertEqual(result, TaskResult(True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
         self.start_chests.assert_called_once_with(0)
 
     def test_aborts_after_retries_when_chests_never_appear(self):
         """The task aborts when fewer than 3 chests never become visible."""
         self.detect.return_value = [self._chest(100, 200, 2, "start"), self._chest(300, 500, 1, "start")]
         result = send_pet_adventure_chests(0)
-        self.assertEqual(result, (False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
+        self.assertEqual(result, TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
         self.start_chests.assert_not_called()
 
 

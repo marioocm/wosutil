@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from wosutil.tool.tasks.task_automation import claim_mystery_shop, claim_nomadic_shop_rss_and_vip
+from wosutil.tool.tasks.task_model import TaskResult
 
 DEFAULT = 10 * 60 * 60
 ROI_SHOP_TABS = (0, 1195, 719, 85)
@@ -53,14 +54,14 @@ class TestClaimNomadicShop(unittest.TestCase):
 
     def test_clicks_nomadic_tab_after_shop(self):
         """After opening the shop the Nomadic tab is clicked by text."""
-        self.assertEqual(claim_nomadic_shop_rss_and_vip(0), (True, 3600))
+        self.assertEqual(claim_nomadic_shop_rss_and_vip(0), TaskResult(True, 3600))
         self.go_shop.assert_called_once_with(0)
         self.click_text.assert_called_once_with("Nomadic", 0, roi="shop_tabs", delay=1.0)
 
     def test_fails_when_nomadic_tab_missing(self):
         """The task fails when the Nomadic tab is not found."""
         self.click_text.return_value = False
-        self.assertEqual(claim_nomadic_shop_rss_and_vip(0), (False, DEFAULT))
+        self.assertEqual(claim_nomadic_shop_rss_and_vip(0), TaskResult(False, DEFAULT))
         self.take_screenshot.assert_not_called()
 
 
@@ -111,14 +112,14 @@ class TestClaimMysteryShop(unittest.TestCase):
 
     def test_clicks_mystery_tab_after_shop(self):
         """After opening the shop the Mystery tab is clicked by text."""
-        self.assertEqual(claim_mystery_shop(0), (True, 3600))
+        self.assertEqual(claim_mystery_shop(0), TaskResult(True, 3600))
         self.go_shop.assert_called_once_with(0)
         self.click_text.assert_called_once_with("Mystery", 0, roi="shop_tabs", delay=1.0)
 
     def test_fails_when_mystery_tab_missing(self):
         """The task fails when the Mystery tab is not found."""
         self.click_text.return_value = False
-        self.assertEqual(claim_mystery_shop(0), (False, DEFAULT))
+        self.assertEqual(claim_mystery_shop(0), TaskResult(False, DEFAULT))
         self.take_screenshot.assert_not_called()
 
 

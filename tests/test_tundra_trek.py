@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from wosutil.tool.tasks.task_automation import start_tundra_trek_idle
+from wosutil.tool.tasks.task_model import TaskResult
 
 
 class TestStartTundraTrekIdle(unittest.TestCase):
@@ -25,20 +26,20 @@ class TestStartTundraTrekIdle(unittest.TestCase):
 
     def test_clicks_idle_text_in_roi(self):
         """The 'Idle' text is searched in the idle ROI and clicked."""
-        self.assertTrue(start_tundra_trek_idle(0))
+        self.assertEqual(start_tundra_trek_idle(0), TaskResult(True))
         self.click_text.assert_called_once_with("Idle", 0, roi="tundra_trek_idle")
         self.click_coords.assert_called_once_with(362, 877, 0)
 
     def test_returns_false_when_tundra_trek_not_reached(self):
         """The task fails when the tundra trek screen cannot be reached."""
         self.go_tundra_trek.return_value = False
-        self.assertFalse(start_tundra_trek_idle(0))
+        self.assertEqual(start_tundra_trek_idle(0), TaskResult(False))
         self.click_text.assert_not_called()
 
     def test_returns_false_when_idle_text_missing(self):
         """The task fails when the 'Idle' text is not found."""
         self.click_text.return_value = False
-        self.assertFalse(start_tundra_trek_idle(0))
+        self.assertEqual(start_tundra_trek_idle(0), TaskResult(False))
         self.click_coords.assert_not_called()
 
 

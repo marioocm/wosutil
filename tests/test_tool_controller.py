@@ -3,15 +3,41 @@
 import queue
 import time
 import unittest
+from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 from wosutil.emulator.emulator_manager import AdbCommandError, get_active_backend, set_active_backend
 from wosutil.stop import stop_signal
+from wosutil.tool.tasks.task_model import TaskResult, TaskSpec, TaskState
 from wosutil.tool.tool_instances_controller import InstanceRuntime, InstanceState, MultiInstanceToolController, pick_scheduled_task
 
-TASK_A = {"id": "a", "name": "Task A", "function": lambda instance_index: True, "priority": 1, "reschedule_seconds": 1000}
-TASK_B = {"id": "b", "name": "Task B", "function": lambda instance_index: True, "priority": 2, "reschedule_seconds": 2000}
-TASK_C = {"id": "c", "name": "Task C", "function": lambda instance_index: True, "priority": 3, "reschedule_seconds": 3000}
+
+def _spec(task_id, name, priority=1, reschedule_seconds=60, function=None, run_after=None):
+    """Build a task spec for controller tests."""
+    return TaskSpec(
+        id=task_id,
+        name=name,
+        description="",
+        function=function or (lambda instance_index: TaskResult(True)),
+        priority=priority,
+        reschedule_seconds=reschedule_seconds,
+        category="test",
+        run_after=run_after,
+    )
+
+
+def _task_state(spec, next_run_time=0.0, reschedule_seconds=None):
+    """Build a task state for the given spec."""
+    return TaskState(
+        spec=spec,
+        next_run_time=next_run_time,
+        reschedule_seconds=spec.reschedule_seconds if reschedule_seconds is None else reschedule_seconds,
+    )
+
+
+TASK_A = _spec("a", "Task A", priority=1, reschedule_seconds=1000)
+TASK_B = _spec("b", "Task B", priority=2, reschedule_seconds=2000)
+TASK_C = _spec("c", "Task C", priority=3, reschedule_seconds=3000)
 TASK_DEFINITIONS = {"a": TASK_A, "b": TASK_B, "c": TASK_C}
 
 
@@ -69,7 +95,7 @@ class ControllerTestCase(unittest.TestCase):
 
     def _state(self, tasks=None, profile_name="All"):
         """Build an instance state with the given running tasks."""
-        return InstanceState(profile_name=profile_name, tasks=list([dict(TASK_A)] if tasks is None else tasks))
+        return InstanceState(profile_name=profile_name, tasks=list([_task_state(TASK_A)] if tasks is None else tasks))
 
     def _add_instance(self, controller, index=0, tasks=None, profile_name="All"):
         """Register a selected instance in the controller."""
@@ -308,7 +334,7 @@ class TestInstanceWorker(ControllerTestCase):
         """A far next task closes the emulator and the scheduler keeps the slot."""
         backend = FakeBackend()
         controller = self._make_controller(backend)
-        self._add_instance(controller, tasks=[{"id": "x", "name": "X", "priority": 1, "next_run_time": time.time() + 1000}])
+        self._add_instance(controller, tasks=[_task_state(_spec("x", "X", priority=1), next_run_time=time.time() + 1000)])
         patches = self._startup_patches(controller)
         with patches[0], patches[1], patches[2], patches[3], patches[4]:
             controller._run_instance(0)
@@ -321,7 +347,7 @@ class TestInstanceWorker(ControllerTestCase):
         backend = FakeBackend()
         controller = self._make_controller(backend)
         controller.health_check_interval = -1
-        runtime = self._add_instance(controller, tasks=[{"id": "x", "name": "X", "priority": 1, "next_run_time": time.time() + 1000}])
+        runtime = self._add_instance(controller, tasks=[_task_state(_spec("x", "X", priority=1), next_run_time=time.time() + 1000)])
         patches = self._startup_patches(controller)
         with (
             patches[0],
@@ -362,7 +388,8 @@ class TestScheduler(ControllerTestCase):
 
     def _select(self, index, next_run_time, profile_name="All"):
         """Register a selected instance with a single scheduled task."""
-        self._add_instance(self.controller, index=index, tasks=[{"id": "x", "name": "X", "priority": 1, "next_run_time": next_run_time}], profile_name=profile_name)
+        task = _task_state(_spec("x", "X", priority=1), next_run_time=next_run_time)
+        self._add_instance(self.controller, index=index, tasks=[task], profile_name=profile_name)
 
     def _launch(self):
         """Run one scheduler pass and return the patched Thread factory."""
@@ -456,8 +483,8 @@ class TestPickScheduledTask(unittest.TestCase):
     """The worker's task selection groups close run times by priority."""
 
     def _task(self, task_id, name, priority, next_run_time):
-        """Build a running task state dict."""
-        return {"id": task_id, "name": name, "priority": priority, "next_run_time": next_run_time}
+        """Build a running task state."""
+        return _task_state(_spec(task_id, name, priority=priority), next_run_time=next_run_time)
 
     def test_empty_state_returns_nothing(self):
         """No scheduled tasks: nothing to run or wait for."""
@@ -467,14 +494,14 @@ class TestPickScheduledTask(unittest.TestCase):
         """A due task runs now unless a higher-priority one is within the window."""
         state = [self._task("a", "Due", 5, 990), self._task("b", "Later", 1, 2000)]
         task, wait_until = pick_scheduled_task(state, 1000)
-        self.assertEqual(task["id"], "a")
+        self.assertEqual(task.spec.id, "a")
         self.assertIsNone(wait_until)
 
     def test_higher_priority_task_within_window_is_wait_target(self):
         """The higher-priority task due within the window wins over the due one."""
         state = [self._task("a", "Due first", 6, 990), self._task("b", "Urgent", 1, 1003)]
         task, wait_until = pick_scheduled_task(state, 1000)
-        self.assertEqual(task["id"], "b")
+        self.assertEqual(task.spec.id, "b")
         self.assertEqual(wait_until, 1003)
 
     def test_highest_priority_of_window_is_the_wait_target(self):
@@ -485,7 +512,7 @@ class TestPickScheduledTask(unittest.TestCase):
             self._task("c", "Urgent sooner", 2, 1002),
         ]
         task, wait_until = pick_scheduled_task(state, 1000)
-        self.assertEqual(task["id"], "b")
+        self.assertEqual(task.spec.id, "b")
         self.assertEqual(wait_until, 1004)
 
     def test_tied_priorities_keep_earliest_time(self):
@@ -496,28 +523,28 @@ class TestPickScheduledTask(unittest.TestCase):
             self._task("c", "Urgent read later", 4, 1004),
         ]
         task, wait_until = pick_scheduled_task(state, 1000)
-        self.assertEqual(task["id"], "b")
+        self.assertEqual(task.spec.id, "b")
         self.assertEqual(wait_until, 1002)
 
     def test_same_priority_does_not_skip_ahead(self):
         """A same-priority task does not delay the due one."""
         state = [self._task("a", "Due", 6, 990), self._task("b", "Same priority later", 6, 1003)]
         task, wait_until = pick_scheduled_task(state, 1000)
-        self.assertEqual(task["id"], "a")
+        self.assertEqual(task.spec.id, "a")
         self.assertIsNone(wait_until)
 
     def test_nothing_due_returns_earliest_future_with_time(self):
         """With nothing due, the earliest future task is the wait target."""
         state = [self._task("a", "Sooner", 9, 1500), self._task("b", "Later", 1, 2500)]
         task, wait_until = pick_scheduled_task(state, 1000)
-        self.assertEqual(task["id"], "a")
+        self.assertEqual(task.spec.id, "a")
         self.assertEqual(wait_until, 1500)
 
     def test_highest_priority_wins_among_due_tasks(self):
         """Among due tasks, the smallest priority number runs."""
         state = [self._task("a", "Low", 10, 900), self._task("b", "High", 1, 1000)]
         task, wait_until = pick_scheduled_task(state, 1000)
-        self.assertEqual(task["id"], "b")
+        self.assertEqual(task.spec.id, "b")
         self.assertIsNone(wait_until)
 
 
@@ -541,18 +568,18 @@ class TestScheduleMemory(ControllerTestCase):
         controller = self._make_controller()
         future = time.time() + 5000
         tasks = self._start_with_remember(controller, {"0": {"a": {"next_run_time": future, "reschedule_seconds": 400.0}}})
-        by_id = {task["id"]: task for task in tasks}
-        self.assertEqual(by_id["a"]["next_run_time"], future)
-        self.assertEqual(by_id["a"]["reschedule_seconds"], 400.0)
+        by_id = {task.spec.id: task for task in tasks}
+        self.assertEqual(by_id["a"].next_run_time, future)
+        self.assertEqual(by_id["a"].reschedule_seconds, 400.0)
         # The task without a saved entry runs at startup (current behavior)
-        self.assertLessEqual(by_id["b"]["next_run_time"], time.time())
+        self.assertLessEqual(by_id["b"].next_run_time, time.time())
 
     def test_start_tool_keeps_overdue_times_so_task_runs_immediately(self):
         """A saved time in the past stays due and runs immediately at startup."""
         controller = self._make_controller()
         tasks = self._start_with_remember(controller, {"0": {"a": {"next_run_time": 100.0}}})
-        by_id = {task["id"]: task for task in tasks}
-        self.assertEqual(by_id["a"]["next_run_time"], 100.0)
+        by_id = {task.spec.id: task for task in tasks}
+        self.assertEqual(by_id["a"].next_run_time, 100.0)
 
     def test_start_tool_keeps_schedule_of_tasks_shared_between_profiles(self):
         """Switching profile keeps the schedule of the tasks present in both."""
@@ -564,11 +591,11 @@ class TestScheduleMemory(ControllerTestCase):
             }
         }
         tasks = self._start_with_remember(controller, saved, profile_name="All2", task_names=("a", "c"))
-        by_id = {task["id"]: task for task in tasks}
+        by_id = {task.spec.id: task for task in tasks}
         # The shared task keeps its schedule; the new task runs at startup
-        self.assertEqual(by_id["a"]["next_run_time"], 5000.0)
-        self.assertEqual(by_id["a"]["reschedule_seconds"], 400.0)
-        self.assertLessEqual(by_id["c"]["next_run_time"], time.time())
+        self.assertEqual(by_id["a"].next_run_time, 5000.0)
+        self.assertEqual(by_id["a"].reschedule_seconds, 400.0)
+        self.assertLessEqual(by_id["c"].next_run_time, time.time())
 
     def test_persist_keeps_entries_of_tasks_not_in_the_current_profile(self):
         """Persisting keeps the schedule of tasks that are not in the current profile."""
@@ -610,7 +637,7 @@ class TestScheduleMemory(ControllerTestCase):
         tasks = controller.instances[0].state.tasks
         self.assertEqual(len(tasks), 2)
         for task in tasks:
-            self.assertLessEqual(task["next_run_time"], time.time())
+            self.assertLessEqual(task.next_run_time, time.time())
 
 
 class TestSchedulePersistenceInWorker(ControllerTestCase):
@@ -632,34 +659,65 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
         """After a task runs and reschedules, its new times are persisted."""
         controller = self._make_controller()
         controller._task_schedule = {}
-        task = dict(TASK_A)
 
         def fake_task(instance_index):
             stop_signal.set()
-            return (True, 500)
+            return TaskResult(True, 500)
 
-        task["function"] = fake_task
+        task_spec = replace(TASK_A, function=fake_task)
         with patch("wosutil.tool.tool_instances_controller.save_task_schedule") as mock_save:
-            self._run_worker_once(controller, self._state(tasks=[task]))
+            self._run_worker_once(controller, self._state(tasks=[_task_state(task_spec)]))
         mock_save.assert_called_once()
         entry = mock_save.call_args.args[0]["0"]["a"]
         self.assertAlmostEqual(entry["next_run_time"], time.time() + 500, delta=5)
         self.assertEqual(entry["reschedule_seconds"], 500)
 
+    def test_worker_logs_failed_task_and_keeps_default_reschedule(self):
+        """A failed TaskResult without reschedule keeps the task's default interval."""
+        controller = self._make_controller()
+        controller._task_schedule = {}
+
+        def fake_task(instance_index):
+            stop_signal.set()
+            return TaskResult(False)
+
+        task_spec = replace(TASK_A, function=fake_task)
+        with patch("wosutil.tool.tool_instances_controller.save_task_schedule") as mock_save:
+            self._run_worker_once(controller, self._state(tasks=[_task_state(task_spec)]))
+        entry = mock_save.call_args.args[0]["0"]["a"]
+        self.assertAlmostEqual(entry["next_run_time"], time.time() + TASK_A.reschedule_seconds, delta=5)
+        self.assertEqual(entry["reschedule_seconds"], TASK_A.reschedule_seconds)
+        self.assertTrue(any("failed on instance 0" in msg for msg, _level in self.logs))
+
     def test_worker_does_not_persist_when_memory_disabled(self):
         """Memory off: no schedule is written to disk."""
         controller = self._make_controller()
         controller._task_schedule = None
-        task = dict(TASK_A)
 
         def fake_task(instance_index):
             stop_signal.set()
-            return (True, 500)
+            return TaskResult(True, 500)
 
-        task["function"] = fake_task
+        task_spec = replace(TASK_A, function=fake_task)
         with patch("wosutil.tool.tool_instances_controller.save_task_schedule") as mock_save:
-            self._run_worker_once(controller, self._state(tasks=[task]))
+            self._run_worker_once(controller, self._state(tasks=[_task_state(task_spec)]))
         mock_save.assert_not_called()
+
+    def test_worker_makes_run_after_tasks_due_immediately(self):
+        """A task configured to run after another becomes due once it finishes."""
+        controller = self._make_controller()
+        controller._task_schedule = None
+
+        def fake_task(instance_index):
+            stop_signal.set()
+            return TaskResult(True)
+
+        first_spec = replace(TASK_A, function=fake_task)
+        follow_spec = _spec("follow", "Follow-up", priority=2, reschedule_seconds=100, run_after="a")
+        first = _task_state(first_spec, next_run_time=0.0)
+        follow = _task_state(follow_spec, next_run_time=time.time() + 5000)
+        self._run_worker_once(controller, self._state(tasks=[first, follow]))
+        self.assertLessEqual(follow.next_run_time, time.time())
 
 
 if __name__ == "__main__":

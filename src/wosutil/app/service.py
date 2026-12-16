@@ -20,6 +20,7 @@ from wosutil.app.selection import load_instance_selection, save_instance_selecti
 from wosutil.emulator.backends import create_backend, detect_installed_emulators, platform_emulator_codes
 from wosutil.emulator.instance_cache import load_instance_cache, save_instance_cache
 from wosutil.preferences import get_emulator_paths, mark_requirements_reminder_seen, save_emulator
+from wosutil.tool.tasks.task_model import TaskSpec
 from wosutil.tool.tool_instances_controller import DEFAULT_MAX_INSTANCES, MultiInstanceToolController
 from wosutil.tool.utc_time import clear_cached_utc_times
 from wosutil.utils import add_log_observer, remove_log_observer, safe_int
@@ -34,7 +35,7 @@ class WosUtilService:
     def __init__(
         self,
         profile_manager,
-        task_definitions: dict,
+        task_definitions: dict[str, TaskSpec],
         backend,
         emulator: str,
         bus: EventBus | None = None,
@@ -173,9 +174,8 @@ class WosUtilService:
 
     def task_catalog(self) -> list[dict]:
         """Return the task definitions in priority order."""
-        tasks = [{"id": task_id, "name": task["name"], "description": task.get("description", ""), "priority": task["priority"]} for task_id, task in self._task_definitions.items()]
-        tasks.sort(key=lambda task: task["priority"])
-        return tasks
+        specs = sorted(self._task_definitions.values(), key=lambda spec: spec.priority)
+        return [{"id": spec.id, "name": spec.name, "description": spec.description, "priority": spec.priority} for spec in specs]
 
     def preferences(self) -> dict:
         """Return the current preference values for a preferences form."""
