@@ -19,7 +19,7 @@ from wosutil.tool.tasks.tasks.daily import midnight_reschedule
 from wosutil.utils import get_template_path, log_message
 
 
-def claim_nomadic_shop_rss_and_vip(instance_index):
+def claim_nomadic_shop_rss_and_vip(session):
     """Claims resources and VIP from the nomadic shop.
 
     1. Ensures the main city screen is active.
@@ -34,16 +34,16 @@ def claim_nomadic_shop_rss_and_vip(instance_index):
        fallback when the UTC clock was not read yet).
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim nomadic shop resources and VIP...", level="info")
-    if not go_shop(instance_index):
+    if not go_shop(session):
         return TaskResult(False, 10 * 60 * 60)
 
-    if not click_on_text("Nomadic", instance_index, roi="shop_tabs", delay=1.0):
+    if not click_on_text("Nomadic", session, roi="shop_tabs", delay=1.0):
         log_message("Nomadic shop tab NOT found. Aborting.", level="warning")
         return TaskResult(False, 10 * 60 * 60)
 
@@ -56,7 +56,7 @@ def claim_nomadic_shop_rss_and_vip(instance_index):
         # Take a single screenshot per pass and search every resource against
         # it; clicking a resource changes the screen, so only the first match
         # is clicked and the outer loop re-scans for the remaining ones.
-        screenshot_path = take_screenshot(instance_index)
+        screenshot_path = take_screenshot(session)
         if not screenshot_path:
             log_message("Could not take screenshot for resource search.", level="error")
             return TaskResult(False, 10 * 60 * 60)
@@ -75,11 +75,11 @@ def claim_nomadic_shop_rss_and_vip(instance_index):
                     cx, cy = center
                     # Special handling for VIP template
                     if resource == "nomadic_shop_vip":
-                        click_on_coordinates(cx, cy + 100, instance_index)
-                        click_on_coordinates(360, 830, instance_index)
-                        click_on_coordinates(360, 790, instance_index)
+                        click_on_coordinates(cx, cy + 100, session)
+                        click_on_coordinates(360, 830, session)
+                        click_on_coordinates(360, 790, session)
                     else:
-                        click_on_coordinates(cx, cy, instance_index)
+                        click_on_coordinates(cx, cy, session)
                     clicked_resource = resource
                     break
         finally:
@@ -91,15 +91,15 @@ def claim_nomadic_shop_rss_and_vip(instance_index):
         log_message("No more resources found, checking for refresh button...", level="info")
 
         # Search for free refresh button
-        if click_on_template("nomadic_shop_free_refresh", instance_index, roi=refresh_roi, delay=1.0):
+        if click_on_template("nomadic_shop_free_refresh", session, roi=refresh_roi, delay=1.0):
             continue
         log_message("No free refresh button found, finishing task.", level="info")
-        reschedule = midnight_reschedule(instance_index, 10 * 60 * 60)
-        press_android_back_button(instance_index)
+        reschedule = midnight_reschedule(session, 10 * 60 * 60)
+        press_android_back_button(session)
         return TaskResult(True, reschedule)
 
 
-def claim_mystery_shop(instance_index):
+def claim_mystery_shop(session):
     """Claims redeemable items from the mystery shop.
 
     1. Ensures the main city screen is active.
@@ -113,16 +113,16 @@ def claim_mystery_shop(instance_index):
        clock was not read yet).
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim mystery shop items...", level="info")
-    if not go_shop(instance_index):
+    if not go_shop(session):
         return TaskResult(False, 10 * 60 * 60)
 
-    if not click_on_text("Mystery", instance_index, roi="shop_tabs", delay=1.0):
+    if not click_on_text("Mystery", session, roi="shop_tabs", delay=1.0):
         log_message("Mystery shop tab NOT found. Aborting.", level="warning")
         return TaskResult(False, 10 * 60 * 60)
 
@@ -145,7 +145,7 @@ def claim_mystery_shop(instance_index):
         # Take a single screenshot per pass and search every item template
         # against it; clicking an item changes the screen, so only the first
         # match is clicked and the outer loop re-scans for the remaining ones.
-        screenshot_path = take_screenshot(instance_index)
+        screenshot_path = take_screenshot(session)
         if not screenshot_path:
             log_message("Could not take screenshot for item search.", level="error")
             return TaskResult(False, 10 * 60 * 60)
@@ -162,8 +162,8 @@ def claim_mystery_shop(instance_index):
                 if found and center:
                     log_message(f"Found {item}, clicking...", level="info")
                     cx, cy = center
-                    click_on_coordinates(cx, cy, instance_index, delay=0.7)
-                    click_on_coordinates(366, 829, instance_index, delay=0.7)
+                    click_on_coordinates(cx, cy, session, delay=0.7)
+                    click_on_coordinates(366, 829, session, delay=0.7)
                     clicked_item = item
                     break
         finally:
@@ -175,9 +175,9 @@ def claim_mystery_shop(instance_index):
         log_message("No more items found, checking for refresh button...", level="info")
 
         # Search for free refresh button
-        if click_on_template("mystery_shop_free_refresh", instance_index, roi=refresh_roi, delay=1.0):
+        if click_on_template("mystery_shop_free_refresh", session, roi=refresh_roi, delay=1.0):
             continue
         log_message("No free refresh button found, finishing task.", level="info")
-        reschedule = midnight_reschedule(instance_index, 10 * 60 * 60)
-        press_android_back_button(instance_index)
+        reschedule = midnight_reschedule(session, 10 * 60 * 60)
+        press_android_back_button(session)
         return TaskResult(True, reschedule)

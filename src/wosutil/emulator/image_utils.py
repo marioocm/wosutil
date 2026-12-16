@@ -104,11 +104,11 @@ def _load_screenshot_and_template(screenshot_path: str, template_path: str, roi:
     return img, template
 
 
-def _load_roi_image(instance_index, roi=None, screenshot_path=None):
+def _load_roi_image(session, roi=None, screenshot_path=None):
     """Load a screenshot ROI as a PIL image, deleting the capture if owned.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         roi (tuple, optional): Region of interest as (x, y, w, h).
         screenshot_path (str, optional): Reuse an existing capture instead of
             taking a new one. Owned captures are removed before returning.
@@ -119,7 +119,7 @@ def _load_roi_image(instance_index, roi=None, screenshot_path=None):
     from wosutil.emulator.emulator_manager import delete_temp_screenshot, take_screenshot
 
     owned = screenshot_path is None
-    path = take_screenshot(instance_index) if owned else screenshot_path
+    path = take_screenshot(session) if owned else screenshot_path
     if not path:
         return None
     try:
@@ -346,7 +346,7 @@ def _parse_timer_candidate(text: str) -> tuple[int, int, int, int] | None:
 
 
 def read_screen_time(
-    instance_index: int,
+    session,
     roi: tuple[int, int, int, int] | None = None,
     debug_label: str | None = None,
     max_seconds: int | None = None,
@@ -372,7 +372,7 @@ def read_screen_time(
     saved to the debug directory so the failure can be reviewed.
 
     Args:
-        instance_index (int): Emulator instance index to take the screenshot from.
+        session (InstanceSession): Instance session to take the screenshot from.
         roi (tuple, optional): Region of interest (x, y, w, h) to search for the timer.
         debug_label (str, optional): Label used to name the debug images on failure.
         max_seconds (int, optional): Maximum plausible value in seconds. Reads above
@@ -389,7 +389,7 @@ def read_screen_time(
     processed_img: Image.Image | None = None
 
     try:
-        img = _load_roi_image(instance_index, roi, screenshot_path)
+        img = _load_roi_image(session, roi, screenshot_path)
         if img is None:
             log_message("Could not take screenshot for timer OCR.", level="error")
             return None
@@ -419,7 +419,7 @@ def read_screen_time(
                     level="error",
                 )
                 if debug_label:
-                    _save_ocr_debug_images(debug_label, instance_index, original_img, processed_img)
+                    _save_ocr_debug_images(debug_label, session.index, original_img, processed_img)
                 return None
             suffix = "" if label == "raw" else f" ({label})"
             log_message(f"Detected timer on screen{suffix}: {hours:02}:{minutes:02}:{seconds:02} ({total_seconds} seconds)", level="info")
@@ -427,12 +427,12 @@ def read_screen_time(
 
         log_message(f"No timer in HH:MM:SS format detected in OCR text: '{last_text.strip()}'", level="debug" if quiet else "warning")
         if debug_label:
-            _save_ocr_debug_images(debug_label, instance_index, original_img, processed_img)
+            _save_ocr_debug_images(debug_label, session.index, original_img, processed_img)
         return None
     except Exception as e:
         log_message(f"Error reading timer from screen: {e}", level="error")
         if debug_label:
-            _save_ocr_debug_images(debug_label, instance_index, original_img, processed_img)
+            _save_ocr_debug_images(debug_label, session.index, original_img, processed_img)
         return None
 
 
@@ -481,7 +481,7 @@ def _parse_utc_and_log(text, suffix=""):
 
 
 def read_screen_utc_time(
-    instance_index: int,
+    session,
     roi: tuple[int, int, int, int] | None = None,
     debug_label: str | None = None,
 ) -> tuple[int, int, int, int, int] | None:
@@ -496,7 +496,7 @@ def read_screen_utc_time(
     the debug directory so the failure can be reviewed.
 
     Args:
-        instance_index (int): Emulator instance index to take the screenshot from.
+        session (InstanceSession): Instance session to take the screenshot from.
         roi (tuple, optional): Region of interest (x, y, w, h) with the UTC clock.
         debug_label (str, optional): Label used to name the debug images on failure.
 
@@ -507,7 +507,7 @@ def read_screen_utc_time(
     processed_img: Image.Image | None = None
 
     try:
-        img = _load_roi_image(instance_index, roi)
+        img = _load_roi_image(session, roi)
         if img is None:
             log_message("Could not take screenshot for UTC clock OCR.", level="error")
             return None
@@ -541,12 +541,12 @@ def read_screen_utc_time(
             level="warning",
         )
         if debug_label:
-            _save_ocr_debug_images(debug_label, instance_index, original_img, processed_img)
+            _save_ocr_debug_images(debug_label, session.index, original_img, processed_img)
         return None
     except Exception as e:
         log_message(f"Error reading UTC clock from screen: {e}", level="error")
         if debug_label:
-            _save_ocr_debug_images(debug_label, instance_index, original_img, processed_img)
+            _save_ocr_debug_images(debug_label, session.index, original_img, processed_img)
         return None
 
 
@@ -577,7 +577,7 @@ def _find_first_non_zero_digit_on_image(original_img: Image.Image) -> tuple[int,
         return None
 
 
-def find_first_non_zero_digit_position(instance_index: int, roi: tuple[int, int, int, int] | None = None) -> tuple[int, int] | None:
+def find_first_non_zero_digit_position(session, roi: tuple[int, int, int, int] | None = None) -> tuple[int, int] | None:
     """Takes a screenshot and returns the screen position of the first non-zero digit in the ROI.
 
     Used to click on text (not on a template), e.g. the troop counts shown in
@@ -585,13 +585,13 @@ def find_first_non_zero_digit_position(instance_index: int, roi: tuple[int, int,
     located and returned so the caller can click above it.
 
     Args:
-        instance_index (int): Emulator instance index to take the screenshot from.
+        session (InstanceSession): Instance session to take the screenshot from.
         roi (tuple, optional): Region of interest (x, y, w, h) to search for digits.
 
     Returns:
         tuple or None: (x, y) absolute screen center of the first non-zero digit, or None.
     """
-    img = _load_roi_image(instance_index, roi)
+    img = _load_roi_image(session, roi)
     if img is None:
         log_message("Could not take screenshot to detect a non-zero digit.", "error")
         return None
@@ -850,13 +850,13 @@ def find_text_on_screen(
     screenshot_path: str,
     target: str,
     roi: tuple[int, int, int, int] | None = None,
-    instance_index: int | None = None,
+    session=None,
     debug_label: str | None = None,
     last: bool = False,
 ) -> tuple[bool, tuple[int, int, int, int] | None]:
     """Search a piece of text inside a screenshot, optionally within an ROI.
 
-    When the text is not found and both ``instance_index`` and ``debug_label``
+    When the text is not found and both ``session`` and ``debug_label``
     are given, the original ROI crop and the processed image are saved to the
     debug directory (only in debug mode) so the OCR failure can be reviewed.
 
@@ -865,7 +865,7 @@ def find_text_on_screen(
         target (str): Text to search for, e.g. 'City' or 'Tundra Trek'.
         roi (tuple, optional): Region of interest (x, y, w, h) to search within
             the screenshot.
-        instance_index (int, optional): Emulator instance index, used to name
+        session (InstanceSession, optional): Instance session, used to name
             the debug captures on failure.
         debug_label (str, optional): Label used to name the debug captures on
             failure.
@@ -884,12 +884,12 @@ def find_text_on_screen(
         img_bgr, offset_x, offset_y = loaded
         matches = _find_text_matches(ocr.read_word_lines(img_bgr), _target_words(target))
         if not matches:
-            if debug_label is not None and instance_index is not None:
+            if debug_label is not None and session is not None:
                 lines_text = [text for text, _ in ocr.read_lines(img_bgr)]
                 log_message(f"OCR lines while looking for '{target}': {lines_text}", level="debug")
                 img = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
                 processed = img.resize((img.width * 2, img.height * 2), Image.Resampling.LANCZOS)
-                _save_ocr_debug_images(debug_label, instance_index, img, processed)
+                _save_ocr_debug_images(debug_label, session.index, img, processed)
             return False, None
         box = max(matches, key=lambda item: item[1]) if last else matches[0]
         return True, (box[0] + offset_x, box[1] + offset_y, box[2], box[3])
@@ -934,7 +934,7 @@ def find_text_center_on_screen(
     screenshot_path: str,
     target: str,
     roi: tuple[int, int, int, int] | None = None,
-    instance_index: int | None = None,
+    session=None,
     debug_label: str | None = None,
     last: bool = False,
 ) -> tuple[bool, tuple[int, int] | None]:
@@ -951,7 +951,7 @@ def find_text_center_on_screen(
         screenshot_path,
         target,
         roi=roi,
-        instance_index=instance_index,
+        session=session,
         debug_label=debug_label,
         last=last,
     )

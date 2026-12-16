@@ -26,7 +26,7 @@ class TestGetNextTaskInfo(unittest.TestCase):
             id=task_id,
             name=name,
             description="",
-            function=lambda instance_index: TaskResult(True),
+            function=lambda session: TaskResult(True),
             priority=priority,
             reschedule_seconds=60,
             category="test",

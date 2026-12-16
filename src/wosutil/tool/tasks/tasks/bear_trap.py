@@ -17,7 +17,6 @@ from wosutil.emulator.image_utils import (
     read_text_lines_on_screen,
 )
 from wosutil.preferences import get_bear_rally_call_march, get_bear_trap_marches
-from wosutil.stop import stop_signal
 from wosutil.tool.tasks.interactions import click_on_template
 from wosutil.tool.tasks.navigation import ensure_world_screen, go_rally_tab
 from wosutil.tool.tasks.task_model import TaskResult, TaskState
@@ -126,7 +125,7 @@ def _pick_valid_rally(countdowns, join_buttons):
     return None
 
 
-def join_bear_rally(instance_index, march):
+def join_bear_rally(session, march):
     """Joins an ally rally against the bear with the given march.
 
     Opens the alliance rally tab and joins the first rally whose
@@ -139,7 +138,7 @@ def join_bear_rally(instance_index, march):
     stopped.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         march (int): March number to send, between 1 and 12.
 
     Returns:
@@ -149,15 +148,15 @@ def join_bear_rally(instance_index, march):
             could not be joined.
     """
     while True:
-        stop_signal.check()
-        if not go_rally_tab(instance_index):
+        session.runtime.stop_signal.check()
+        if not go_rally_tab(session):
             return None
 
         read_at = time.time()
-        screenshot_path = take_screenshot(instance_index)
+        screenshot_path = take_screenshot(session)
         if not screenshot_path:
-            press_android_back_button(instance_index)
-            press_android_back_button(instance_index)
+            press_android_back_button(session)
+            press_android_back_button(session)
             time.sleep(BEAR_RALLY_RETRY_SECONDS)
             continue
         try:
@@ -169,39 +168,39 @@ def join_bear_rally(instance_index, march):
         rally = _pick_valid_rally(countdowns, join_buttons)
         if rally is None:
             # Close the rallies panel before retrying.
-            press_android_back_button(instance_index)
-            press_android_back_button(instance_index)
+            press_android_back_button(session)
+            press_android_back_button(session)
             time.sleep(BEAR_RALLY_RETRY_SECONDS)
             continue
 
         timer_seconds, join_center = rally
         log_message(f"Joining a bear rally starting in {timer_seconds}s with march {march}.", level="info")
-        click_on_coordinates(join_center[0], join_center[1], instance_index, delay=0.8)
-        select_march(instance_index, march)
-        result = send_march(instance_index)
+        click_on_coordinates(join_center[0], join_center[1], session, delay=0.8)
+        select_march(session, march)
+        result = send_march(session)
         if result is False:
             log_message("No troops left to send to the bear rally, skipping it.", level="warning")
-            press_android_back_button(instance_index)
-            press_android_back_button(instance_index)
-            press_android_back_button(instance_index)
+            press_android_back_button(session)
+            press_android_back_button(session)
+            press_android_back_button(session)
             return None
         if result is None:
             # The join click did not open the send-march screen (e.g. the rally
             # already started or the button was stale): close the panel and
             # retry instead of counting the march as sent.
             log_message("Could not open the send-march screen, closing the panel and retrying.", level="warning")
-            press_android_back_button(instance_index)
-            press_android_back_button(instance_index)
+            press_android_back_button(session)
+            press_android_back_button(session)
             time.sleep(BEAR_RALLY_RETRY_SECONDS)
             continue
         # Back so the next rally attempt starts clean.
-        press_android_back_button(instance_index)
-        press_android_back_button(instance_index)
+        press_android_back_button(session)
+        press_android_back_button(session)
         elapsed = time.time() - read_at
         return max(0, timer_seconds + BEAR_RALLY_MARGIN_SECONDS - elapsed)
 
 
-def call_bear_rally(instance_index):
+def call_bear_rally(session):
     """Open the bear trap panel and call our own rally with the configured march.
 
     Clicks the bear trap icon on the world map, waits for the panel to open,
@@ -210,7 +209,7 @@ def call_bear_rally(instance_index):
     selected by the user is deployed with :func:`send_march`.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         int: Seconds to wait before calling another rally (the march time
@@ -218,35 +217,35 @@ def call_bear_rally(instance_index):
         False: When there are no troops left to send.
         None: When the rally could not be called (a step of the flow failed).
     """
-    if not ensure_world_screen(instance_index):
+    if not ensure_world_screen(session):
         return None
 
-    if not click_on_template("bear_trap_icon", instance_index, delay=2.0):
+    if not click_on_template("bear_trap_icon", session, delay=2.0):
         log_message("Bear trap icon not found on the world map, cannot call a rally.", level="warning")
         return None
 
-    if not click_on_template("bear_trap_rally", instance_index, delay=0.8):
+    if not click_on_template("bear_trap_rally", session, delay=0.8):
         log_message("Bear trap rally button not found, cannot call a rally.", level="warning")
-        press_android_back_button(instance_index)
+        press_android_back_button(session)
         return None
 
-    click_on_coordinates(*COORDINATES["bear_trap_confirm"], instance_index, delay=0.8)
-    select_march(instance_index, get_bear_rally_call_march())
-    result = send_march(instance_index)
+    click_on_coordinates(*COORDINATES["bear_trap_confirm"], session, delay=0.8)
+    select_march(session, get_bear_rally_call_march())
+    result = send_march(session)
     if result is False:
         log_message("No troops left to call the bear rally, skipping it.", level="warning")
-        press_android_back_button(instance_index)
+        press_android_back_button(session)
         return False
     if result is None:
         log_message("Could not confirm the send-march screen for the bear rally.", level="warning")
-        press_android_back_button(instance_index)
+        press_android_back_button(session)
         return None
     wait = result * 2 + BEAR_TRAP_OWN_RALLY_PREP_SECONDS
     log_message(f"Bear rally called, waiting {wait} seconds before calling another one.", level="info")
     return wait
 
 
-def play_bear_trap(instance_index):
+def play_bear_trap(session):
     """Recalls every march, activates the battle pet skills and joins ally bear rallies.
 
     The task is scheduled around the next Bear Hunt read from the task list
@@ -281,7 +280,7 @@ def play_bear_trap(instance_index):
     attack window.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         TaskResult: True when the task ran or was scheduled for an upcoming
@@ -290,16 +289,16 @@ def play_bear_trap(instance_index):
             BEAR_TRAP_SCHEDULE_RETRY_SECONDS when no hunt time was seen.
     """
     now = time.time()
-    bear_hunts = get_cached_bear_hunt_times(instance_index)
+    bear_hunts = get_cached_bear_hunt_times(session)
     hunt_start = _next_bear_hunt_start(bear_hunts, now)
     # Refresh the schedule when the cache does not point to an imminent hunt:
     # a partial read (or a tool restart, which empties the in-memory cache)
     # must not make the task skip a hunt that is about to start.
     if hunt_start is None or hunt_start - now > BEAR_TRAP_SCHEDULE_REFRESH_MARGIN_SECONDS:
         log_message("Refreshing the Bear Hunt schedule from the task list...", level="info")
-        sync_utc_time(instance_index)
+        sync_utc_time(session)
         now = time.time()
-        bear_hunts = get_cached_bear_hunt_times(instance_index)
+        bear_hunts = get_cached_bear_hunt_times(session)
         hunt_start = _next_bear_hunt_start(bear_hunts, now)
     if hunt_start is None:
         if not bear_hunts:
@@ -321,14 +320,14 @@ def play_bear_trap(instance_index):
             f"Bear Hunt window ({BEAR_TRAP_DURATION_SECONDS // 60} min) starting at {time.strftime('%H:%M:%S UTC', time.gmtime(hunt_start))}, preparing...",
             level="info",
         )
-        played = _bear_trap_prepare_and_join(instance_index, end=hunt_start + BEAR_TRAP_DURATION_SECONDS)
+        played = _bear_trap_prepare_and_join(session, end=hunt_start + BEAR_TRAP_DURATION_SECONDS)
 
     if not played:
         return TaskResult(False, BEAR_TRAP_SCHEDULE_RETRY_SECONDS)
-    return _reschedule_after_bear_hunt(instance_index)
+    return _reschedule_after_bear_hunt(session)
 
 
-def _reschedule_after_bear_hunt(instance_index):
+def _reschedule_after_bear_hunt(session):
     """Re-read the task list after a Bear Hunt ends and reschedule for the next one.
 
     The schedule is read again instead of trusting the cache used to join this
@@ -336,7 +335,7 @@ def _reschedule_after_bear_hunt(instance_index):
     becomes visible, times are adjusted...).
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         TaskResult: Success with the seconds until the preparation of the
@@ -344,9 +343,9 @@ def _reschedule_after_bear_hunt(instance_index):
             known.
     """
     log_message("Bear Hunt window over, re-reading the task list schedule...", level="info")
-    sync_utc_time(instance_index)
+    sync_utc_time(session)
     now = time.time()
-    next_hunt = _next_bear_hunt_start(get_cached_bear_hunt_times(instance_index), now)
+    next_hunt = _next_bear_hunt_start(get_cached_bear_hunt_times(session), now)
     if next_hunt is None:
         log_message("No upcoming Bear Hunt in the schedule, retrying later.", level="warning")
         return TaskResult(True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS)
@@ -385,7 +384,7 @@ def _next_bear_hunt_start(bear_hunt_times, now):
     return min(window_starts) if window_starts else None
 
 
-def reconcile_bear_trap_schedule(instance_index, tasks: list[TaskState], now=None):
+def reconcile_bear_trap_schedule(session, tasks: list[TaskState], now=None):
     """Move a stale bear trap schedule forward to the next known hunt.
 
     The task list read when an instance is opened is the source of truth for
@@ -395,7 +394,7 @@ def reconcile_bear_trap_schedule(instance_index, tasks: list[TaskState], now=Non
     hunt instead of waiting for the wrong date.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         tasks (list): Running task states.
         now (float, optional): Current epoch seconds. If None, uses time.time().
 
@@ -403,7 +402,7 @@ def reconcile_bear_trap_schedule(instance_index, tasks: list[TaskState], now=Non
         bool: True when the play_bear_trap task was moved forward.
     """
     now = time.time() if now is None else now
-    hunt_start = _next_bear_hunt_start(get_cached_bear_hunt_times(instance_index), now)
+    hunt_start = _next_bear_hunt_start(get_cached_bear_hunt_times(session), now)
     if hunt_start is None:
         return False
     task = next((task for task in tasks if task.spec.id == "play_bear_trap"), None)
@@ -420,7 +419,7 @@ def reconcile_bear_trap_schedule(instance_index, tasks: list[TaskState], now=Non
     return True
 
 
-def _bear_trap_prepare_and_join(instance_index, end):
+def _bear_trap_prepare_and_join(session, end):
     """Recall every march, activate the battle pet skills and join ally bear rallies.
 
     Prepares right away (recall + battle pet skills) and then keeps the
@@ -429,17 +428,17 @@ def _bear_trap_prepare_and_join(instance_index, end):
     joining begins at the exact bear hunt start.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         end (float): Epoch time at which the bear rally window ends.
 
     Returns:
         bool: True when the task ran, False otherwise.
     """
     log_message("Preparing the bear trap attack by recalling all marches...", level="info")
-    if not ensure_world_screen(instance_index):
+    if not ensure_world_screen(session):
         return False
 
-    screenshot_path = take_screenshot(instance_index)
+    screenshot_path = take_screenshot(session)
     if not screenshot_path:
         return False
     roi = get_roi("worldmap_marching")
@@ -448,7 +447,7 @@ def _bear_trap_prepare_and_join(instance_index, end):
             screenshot_path,
             "Marching",
             roi=roi,
-            instance_index=instance_index,
+            session=session,
             debug_label="play_bear_trap_marching",
         )
     finally:
@@ -457,39 +456,39 @@ def _bear_trap_prepare_and_join(instance_index, end):
     if not found or marching_center is None:
         log_message("No 'Marching' label on the world map, all marches are at the city.", level="success")
     else:
-        recall_march(instance_index)
-        click_on_coordinates(marching_center[0], marching_center[1], instance_index, delay=0.8)
-        recall_march(instance_index)
+        recall_march(session)
+        click_on_coordinates(marching_center[0], marching_center[1], session, delay=0.8)
+        recall_march(session)
         # Final pass: catch any march that appeared or was skipped while recalling.
-        recall_march(instance_index)
+        recall_march(session)
 
-    activate_battle_pet_skills(instance_index)
+    activate_battle_pet_skills(session)
 
-    if not ensure_world_screen(instance_index):
+    if not ensure_world_screen(session):
         return False
 
     # Wait inside until the attack window starts when firing during preparation.
     window_start = end - BEAR_TRAP_DURATION_SECONDS
     while time.time() < window_start:
-        stop_signal.check()
-        if stop_signal.wait(timeout=min(10, window_start - time.time())):
+        session.runtime.stop_signal.check()
+        if session.runtime.stop_signal.wait(timeout=min(10, window_start - time.time())):
             return False
 
     marches = [{"number": number, "next_available": time.time()} for number in get_bear_trap_marches()]
     log_message(f"Joining bear rallies with marches {[m['number'] for m in marches]} for {int(end - time.time())} seconds...", level="info")
     own_rally_next = 0.0
     while time.time() < end:
-        stop_signal.check()
+        session.runtime.stop_signal.check()
         now = time.time()
         # Our own rally has priority over joining ally rallies, as long as the
         # bear hunt has enough time left for the rally to prepare.
         if own_rally_next <= now and end - now > BEAR_TRAP_OWN_RALLY_PREP_SECONDS:
-            wait = call_bear_rally(instance_index)
+            wait = call_bear_rally(session)
             own_rally_next = now + BEAR_RALLY_RETRY_SECONDS if wait is None or wait is False else now + wait
             continue
         for march in marches:
             if march["next_available"] <= now:
-                wait = join_bear_rally(instance_index, march["number"])
+                wait = join_bear_rally(session, march["number"])
                 march["next_available"] = time.time() + (wait if wait is not None else 25)
                 break
         else:
@@ -497,6 +496,6 @@ def _bear_trap_prepare_and_join(instance_index, end):
             # slices so the stop signal is honored promptly.
             next_ready = min(march["next_available"] for march in marches)
             timeout = max(1, min(10, int(next_ready - time.time())))
-            if stop_signal.wait(timeout=timeout):
+            if session.runtime.stop_signal.wait(timeout=timeout):
                 break
     return True

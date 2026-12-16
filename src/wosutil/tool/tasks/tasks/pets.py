@@ -15,7 +15,6 @@ from wosutil.emulator.image_utils import (
     read_screen_time,
 )
 from wosutil.preferences import get_gather_resource
-from wosutil.stop import stop_signal
 from wosutil.tool.tasks.interactions import click_first_found_template, click_on_template, click_on_text
 from wosutil.tool.tasks.navigation import (
     ensure_pet_adventure_screen,
@@ -142,7 +141,7 @@ def merge_pet_adventure_chest_matches(chests, positions, chest_type, state):
             )
 
 
-def detect_pet_adventure_chests(instance_index):
+def detect_pet_adventure_chests(session):
     """Detects the three pet adventure chests currently on screen.
 
     Takes two screenshots 1.5 seconds apart (chests vibrate a little) and
@@ -152,15 +151,15 @@ def detect_pet_adventure_chests(instance_index):
     identify them as filling chests (already activated, timer running).
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         list or None: List of chest dicts ({x, y, w, h, type, state}) or None
             if a screenshot could not be taken.
     """
-    first_shot = take_screenshot(instance_index)
+    first_shot = take_screenshot(session)
     time.sleep(PET_ADVENTURE_CHEST_DETECTION_DELAY)
-    second_shot = take_screenshot(instance_index)
+    second_shot = take_screenshot(session)
     if not first_shot or not second_shot:
         log_message("Could not take screenshots to detect pet adventure chests.", level="error")
         delete_temp_screenshot(first_shot)
@@ -213,7 +212,7 @@ def _chest_center_is_attempted(chest, attempted_centers):
     return any(abs(cx - ax) <= PET_ADVENTURE_CHEST_ATTEMPT_PROXIMITY and abs(cy - ay) <= PET_ADVENTURE_CHEST_ATTEMPT_PROXIMITY for ax, ay in attempted_centers)
 
 
-def _detect_three_pet_adventure_chests(instance_index):
+def _detect_three_pet_adventure_chests(session):
     """Detects the 3 pet adventure chests, retrying until they are visible.
 
     After a chest is started or opened the remaining chests can animate for a
@@ -221,26 +220,26 @@ def _detect_three_pet_adventure_chests(instance_index):
     detection (closing leftover panels between attempts) instead of failing.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         list: Detected chests, or a list with fewer than 3 entries if they never
             became visible within the retry budget.
     """
     for _ in range(PET_ADVENTURE_CHEST_START_RETRY_ATTEMPTS):
-        chests = detect_pet_adventure_chests(instance_index)
+        chests = detect_pet_adventure_chests(session)
         if chests and len(chests) >= 3:
             return chests
         time.sleep(PET_ADVENTURE_CHEST_START_RETRY_SECONDS)
-        ensure_pet_adventure_screen(instance_index)
+        ensure_pet_adventure_screen(session)
     return chests
 
 
-def start_pet_adventure_chest(instance_index, x, y):
+def start_pet_adventure_chest(session, x, y):
     """Starts a single pet adventure chest by clicking it and confirming with the select pet and start buttons.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         x (int): Chest center X coordinate.
         y (int): Chest center Y coordinate.
 
@@ -251,40 +250,40 @@ def start_pet_adventure_chest(instance_index, x, y):
             False on unexpected failure.
     """
     log_message(f"Starting pet adventure chest at ({x}, {y})...", level="info")
-    if not ensure_pet_adventure_screen(instance_index):
+    if not ensure_pet_adventure_screen(session):
         log_message("Not on the pet adventure screen, cannot start the chest.", level="warning")
         return False
 
-    click_on_coordinates(x, y, instance_index, delay=1.0)
+    click_on_coordinates(x, y, session, delay=1.0)
 
-    if not click_on_template("pet_adventure_select_pet_button", instance_index, delay=1.0):
+    if not click_on_template("pet_adventure_select_pet_button", session, delay=1.0):
         # The panel may still be animating in, retry once before giving up.
         time.sleep(PET_ADVENTURE_CHEST_SELECT_RETRY_SECONDS)
-        if not click_on_template("pet_adventure_select_pet_button", instance_index, delay=1.0):
+        if not click_on_template("pet_adventure_select_pet_button", session, delay=1.0):
             log_message("Select pet button NOT found, the chest is probably already active. Returning to pet adventure screen.", level="warning")
             # A single back closes the chest panel if it opened. Pressing a second
             # one could exit the pet adventure screen entirely, so verify the
             # screen instead of pressing blindly.
-            press_android_back_button(instance_index, delay=1.0)
-            ensure_pet_adventure_screen(instance_index)
+            press_android_back_button(session, delay=1.0)
+            ensure_pet_adventure_screen(session)
             return "already_active"
 
-    if not click_on_template("pet_adventure_start_button", instance_index, delay=1.5):
+    if not click_on_template("pet_adventure_start_button", session, delay=1.5):
         log_message("Start button NOT found, daily chest attempts are probably exhausted.", level="warning")
-        press_android_back_button(instance_index, delay=1.0)
-        press_android_back_button(instance_index, delay=1.0)
+        press_android_back_button(session, delay=1.0)
+        press_android_back_button(session, delay=1.0)
         return "no_attempts"
 
     # The start button opens a confirmation panel; press back to return to the
     # pet adventure screen so the next chest can be started.
-    press_android_back_button(instance_index, delay=1.0)
-    if not ensure_pet_adventure_screen(instance_index):
+    press_android_back_button(session, delay=1.0)
+    if not ensure_pet_adventure_screen(session):
         log_message("Could not return to the pet adventure screen after starting the chest.", level="warning")
         return False
     return True
 
 
-def start_pet_adventure_chests(instance_index):
+def start_pet_adventure_chests(session):
     """Starts every available pet adventure chest, one at a time.
 
     The screen is re-detected between each chest so fresh coordinates are used
@@ -294,7 +293,7 @@ def start_pet_adventure_chests(instance_index):
     already active are skipped instead of failing the task.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         str: "done" if the starts finished cleanly, "no_attempts" if the start
@@ -303,18 +302,18 @@ def start_pet_adventure_chests(instance_index):
     """
     attempted_centers = []
     for _ in range(PET_ADVENTURE_CHEST_MAX_STARTS):
-        stop_signal.check()
+        session.runtime.stop_signal.check()
 
-        chests = _detect_three_pet_adventure_chests(instance_index)
+        chests = _detect_three_pet_adventure_chests(session)
         if not chests or len(chests) < 3:
             # The chest clicks may have exited the pet adventure screen (e.g. a
             # misclassified chest opened no panel and a back press closed the
             # screen); re-enter it once before giving up.
-            if not is_game_on_pet_adventure_screen(instance_index):
+            if not is_game_on_pet_adventure_screen(session):
                 log_message("Not on the pet adventure screen while starting chests, re-entering.", level="info")
-                go_pet_adventure(instance_index)
-                ensure_pet_adventure_screen(instance_index)
-            chests = _detect_three_pet_adventure_chests(instance_index)
+                go_pet_adventure(session)
+                ensure_pet_adventure_screen(session)
+            chests = _detect_three_pet_adventure_chests(session)
             if not chests or len(chests) < 3:
                 log_message("Could not detect the 3 pet adventure chests while starting them.", level="warning")
                 return "failed"
@@ -329,7 +328,7 @@ def start_pet_adventure_chests(instance_index):
         center = (chest["x"] + chest["w"] // 2, chest["y"] + chest["h"] // 2)
         attempted_centers.append(center)
 
-        result = start_pet_adventure_chest(instance_index, center[0], center[1])
+        result = start_pet_adventure_chest(session, center[0], center[1])
         if result == "no_attempts":
             return "no_attempts"
         if result == "already_active":
@@ -341,11 +340,11 @@ def start_pet_adventure_chests(instance_index):
     return "done"
 
 
-def open_pet_adventure_chest(instance_index, x, y):
+def open_pet_adventure_chest(session, x, y):
     """Opens a ready pet adventure chest.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         x (int): Chest center X coordinate.
         y (int): Chest center Y coordinate.
 
@@ -353,40 +352,40 @@ def open_pet_adventure_chest(instance_index, x, y):
         bool: True if the chest was opened, False if not on the pet adventure screen.
     """
     log_message(f"Opening pet adventure chest at ({x}, {y})...", level="info")
-    if not ensure_pet_adventure_screen(instance_index):
+    if not ensure_pet_adventure_screen(session):
         log_message("Not on the pet adventure screen, cannot open the chest.", level="warning")
         return False
-    click_on_coordinates(x, y, instance_index, delay=1.0)
-    click_on_coordinates(371, 810, instance_index)
+    click_on_coordinates(x, y, session, delay=1.0)
+    click_on_coordinates(371, 810, session)
     time.sleep(2.0)
-    press_android_back_button(instance_index, delay=1.0)
-    press_android_back_button(instance_index, delay=1.0)
+    press_android_back_button(session, delay=1.0)
+    press_android_back_button(session, delay=1.0)
     return True
 
 
-def activate_battle_pet_skills(instance_index):
+def activate_battle_pet_skills(session):
     """Activates the battle pet skills used before the bear trap attack.
 
     Navigates to the pet skill screen, clicks the three battle skill entries
     in sequence and closes the screen with an Android back press.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         bool: True when the pet skill screen was reached and the sequence was
             clicked, False otherwise.
     """
-    if not go_pet_skill(instance_index):
+    if not go_pet_skill(session):
         return False
-    click_on_coordinates(140, 454, instance_index, delay=0.6)
-    click_on_coordinates(196, 1089, instance_index, delay=0.6)
-    click_on_coordinates(512, 819, instance_index, delay=0.6)
-    press_android_back_button(instance_index)
+    click_on_coordinates(140, 454, session, delay=0.6)
+    click_on_coordinates(196, 1089, session, delay=0.6)
+    click_on_coordinates(512, 819, session, delay=0.6)
+    press_android_back_button(session)
     return True
 
 
-def _share_ally_treasures(instance_index):
+def _share_ally_treasures(session):
     """Shares every visible ally treasure from a single screenshot.
 
     The 'Share' buttons are located with OCR inside the treasure list ROI.
@@ -395,12 +394,12 @@ def _share_ally_treasures(instance_index):
     unchanged, so every detected button is clicked from the same capture.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         int: Number of Share buttons clicked.
     """
-    screenshot_path = take_screenshot(instance_index)
+    screenshot_path = take_screenshot(session)
     if not screenshot_path:
         log_message("Could not take a screenshot to share the ally treasures.", level="error")
         return 0
@@ -412,7 +411,7 @@ def _share_ally_treasures(instance_index):
 
     for box in boxes:
         cx, cy = get_box_center(box)
-        click_on_coordinates(cx, cy, instance_index, delay=0.7)
+        click_on_coordinates(cx, cy, session, delay=0.7)
 
     if boxes:
         log_message(f"Shared {len(boxes)} ally treasure(s).", level="success")
@@ -421,7 +420,7 @@ def _share_ally_treasures(instance_index):
     return len(boxes)
 
 
-def claim_pet_adventure_ally_treasure(instance_index):
+def claim_pet_adventure_ally_treasure(session):
     """Claims the ally treasure from the pet adventure screen.
 
     1. Ensures the main city screen is active.
@@ -438,22 +437,22 @@ def claim_pet_adventure_ally_treasure(instance_index):
         TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to claim pet adventure ally treasure...", level="info")
-    if not go_pet_adventure(instance_index):
+    if not go_pet_adventure(session):
         return TaskResult(False, 12 * 60 * 60)
 
-    click_on_coordinates(634, 1201, instance_index, delay=1.0)
-    _share_ally_treasures(instance_index)
-    if not click_on_text("Alliance Shares", instance_index, roi="ally_treasure_tabs", delay=1.0):
+    click_on_coordinates(634, 1201, session, delay=1.0)
+    _share_ally_treasures(session)
+    if not click_on_text("Alliance Shares", session, roi="ally_treasure_tabs", delay=1.0):
         log_message("Alliance Shares tab NOT found by text, using its fixed position.", level="warning")
-        click_on_coordinates(521, 235, instance_index, delay=1.0)
+        click_on_coordinates(521, 235, session, delay=1.0)
 
-    click_on_coordinates(363, 1083, instance_index)
-    click_on_coordinates(359, 1254, instance_index, clicks=3)
-    press_android_back_button(instance_index)
-    return TaskResult(True, midnight_reschedule(instance_index, 12 * 60 * 60))
+    click_on_coordinates(363, 1083, session)
+    click_on_coordinates(359, 1254, session, clicks=3)
+    press_android_back_button(session)
+    return TaskResult(True, midnight_reschedule(session, 12 * 60 * 60))
 
 
-def _detect_pet_adventure_chests_with_retry(instance_index):
+def _detect_pet_adventure_chests_with_retry(session):
     """Detects the 3 pet adventure chests, retrying until they are visible.
 
     After opening a ready chest a new one spawns with an animation that can take
@@ -462,40 +461,40 @@ def _detect_pet_adventure_chests_with_retry(instance_index):
     a transient detection.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         list: Detected chests, or a list with fewer than 3 entries if they never
             became visible within the retry budget.
     """
     for _ in range(PET_ADVENTURE_CHESTS_DETECT_RETRY_ATTEMPTS):
-        chests = detect_pet_adventure_chests(instance_index)
+        chests = detect_pet_adventure_chests(session)
         if chests and len(chests) >= 3:
             return chests
         log_message("Fewer than 3 pet adventure chests detected, retrying...", level="info")
         time.sleep(PET_ADVENTURE_CHESTS_DETECT_RETRY_SECONDS)
-        ensure_pet_adventure_screen(instance_index)
+        ensure_pet_adventure_screen(session)
     return chests
 
 
-def _finish_pet_adventure_starts(instance_index, result):
+def _finish_pet_adventure_starts(session, result):
     """Closes the task after starting chests and returns its result.
 
     Presses the two closing Android back buttons, and maps the start result
     ("done", "no_attempts" or "failed") to a TaskResult.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         result (str): Result of start_pet_adventure_chests.
 
     Returns:
         TaskResult: Outcome and reschedule seconds.
     """
-    press_android_back_button(instance_index)
-    press_android_back_button(instance_index)
+    press_android_back_button(session)
+    press_android_back_button(session)
     if result == "no_attempts":
         reschedule = midnight_reschedule(
-            instance_index,
+            session,
             PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS,
             success_prefix="Daily chest attempts exhausted, rescheduling",
             fallback_prefix="Daily chest attempts exhausted and no UTC clock available",
@@ -507,7 +506,7 @@ def _finish_pet_adventure_starts(instance_index, result):
     return TaskResult(True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
 
-def send_pet_adventure_chests(instance_index):
+def send_pet_adventure_chests(session):
     """Opens and starts the pet adventure chests, prioritizing chest 3.
 
     Once on the pet adventure screen the three chests are detected with the
@@ -533,50 +532,50 @@ def send_pet_adventure_chests(instance_index):
         TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to send pet adventure chests...", level="info")
-    if not go_pet_adventure(instance_index):
+    if not go_pet_adventure(session):
         # When the daily attempts are exhausted the game hides the pet adventure
         # icon from the side menu: there is nothing left to do until the daily
         # reset, so reschedule to the next 00:00 UTC without checking inside.
         reschedule = midnight_reschedule(
-            instance_index,
+            session,
             PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS,
             success_prefix="Pet adventure icon NOT found in side menu (daily attempts exhausted), rescheduling",
             fallback_prefix="Pet adventure icon NOT found in side menu and no UTC clock available",
         )
         return TaskResult(True, reschedule)
 
-    if not is_game_on_pet_adventure_screen(instance_index):
+    if not is_game_on_pet_adventure_screen(session):
         log_message("Not on the pet adventure screen after navigating. Aborting task.", level="warning")
         return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
     for _ in range(PET_ADVENTURE_CHESTS_MAX_LOOP_ITERATIONS):
-        stop_signal.check()
+        session.runtime.stop_signal.check()
 
-        chests = _detect_pet_adventure_chests_with_retry(instance_index)
+        chests = _detect_pet_adventure_chests_with_retry(session)
         if not chests or len(chests) < 3:
             log_message(f"Detected {len(chests) if chests else 0} pet adventure chests, expected 3. Aborting task.", level="warning")
-            press_android_back_button(instance_index)
-            press_android_back_button(instance_index)
+            press_android_back_button(session)
+            press_android_back_button(session)
             return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
         # Step 1: open a chest 3 that is ready, then re-detect (a new chest appeared)
         chest3_ready = next((c for c in chests if c["type"] == 3 and c["state"] == "ready"), None)
         if chest3_ready is not None:
             if not open_pet_adventure_chest(
-                instance_index,
+                session,
                 chest3_ready["x"] + chest3_ready["w"] // 2,
                 chest3_ready["y"] + chest3_ready["h"] // 2,
             ):
                 log_message("Could not open the ready chest 3, aborting task.", level="warning")
-                press_android_back_button(instance_index)
-                press_android_back_button(instance_index)
+                press_android_back_button(session)
+                press_android_back_button(session)
                 return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
             continue
 
         # Step 2: a chest 3 is on screen (starting or filling): start every startable chest
         if any(c["type"] == 3 for c in chests):
-            result = start_pet_adventure_chests(instance_index)
-            return _finish_pet_adventure_starts(instance_index, result)
+            result = start_pet_adventure_chests(session)
+            return _finish_pet_adventure_starts(session, result)
 
         # Step 3: no chest 3 on screen: open the ready chests, type 2 before type 1
         ready_chests = [c for c in chests if c["state"] == "ready"]
@@ -584,34 +583,34 @@ def send_pet_adventure_chests(instance_index):
             chest_to_open = max(ready_chests, key=lambda c: c["type"])
             log_message(f"Opening ready pet adventure chest (type {chest_to_open['type']})...", level="info")
             if not open_pet_adventure_chest(
-                instance_index,
+                session,
                 chest_to_open["x"] + chest_to_open["w"] // 2,
                 chest_to_open["y"] + chest_to_open["h"] // 2,
             ):
                 log_message("Could not open the ready pet adventure chest, aborting task.", level="warning")
-                press_android_back_button(instance_index)
-                press_android_back_button(instance_index)
+                press_android_back_button(session)
+                press_android_back_button(session)
                 return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
             continue  # a chest 3 may have appeared, re-detect it
 
         # Step 4: no chest 3 and nothing ready: start the remaining startable chests
         if any(c["state"] == "start" for c in chests):
-            result = start_pet_adventure_chests(instance_index)
-            return _finish_pet_adventure_starts(instance_index, result)
+            result = start_pet_adventure_chests(session)
+            return _finish_pet_adventure_starts(session, result)
 
         # Step 5: nothing to do, reschedule in 5 hours
         log_message("Nothing to do with the pet adventure chests, rescheduling in 5 hours.", level="info")
-        press_android_back_button(instance_index)
-        press_android_back_button(instance_index)
+        press_android_back_button(session)
+        press_android_back_button(session)
         return TaskResult(True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
     log_message("Pet adventure chests task exceeded its safety bound and aborted.", level="warning")
-    press_android_back_button(instance_index)
-    press_android_back_button(instance_index)
+    press_android_back_button(session)
+    press_android_back_button(session)
     return TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS)
 
 
-def activate_daily_pet_skills(instance_index):
+def activate_daily_pet_skills(session):
     """Activates the available daily pet skills on the pet skill screen.
 
     1. Ensures the main city screen is active.
@@ -629,30 +628,30 @@ def activate_daily_pet_skills(instance_index):
         TaskResult: Outcome and reschedule seconds.
     """
     log_message("Attempting to activate daily pet skills...", level="info")
-    if not go_pet_skill(instance_index):
+    if not go_pet_skill(session):
         return TaskResult(False, PET_SKILL_RESCHEDULE_SECONDS)
 
     ox_gathered = False
 
     while True:
-        stop_signal.check()
+        session.runtime.stop_signal.check()
 
-        if not ensure_pet_skill_screen(instance_index):
+        if not ensure_pet_skill_screen(session):
             log_message("Not on the pet skill screen, aborting task.", level="warning")
             return TaskResult(False, PET_SKILL_RESCHEDULE_SECONDS)
 
-        if not ox_gathered and is_game_on_screen(instance_index, "pet_skill_ox_active", "pet_skill_ox_timer"):
-            press_android_back_button(instance_index)
+        if not ox_gathered and is_game_on_screen(session, "pet_skill_ox_active", "pet_skill_ox_timer"):
+            press_android_back_button(session)
             resource = get_gather_resource()
             log_message(f"Ox skill is active; gathering {resource} before continuing pet skills.", level="info")
-            march_walking_time = gather_tile(instance_index, resource)
+            march_walking_time = gather_tile(session, resource)
             ox_gathered = True
             if march_walking_time is None or march_walking_time is False:
                 log_message("Could not start the ox gathering march; continuing with the remaining pet skills.", level="warning")
             else:
                 log_message(f"Ox gathering march sent; rescheduling pet skills in {march_walking_time} seconds to check the ox timer.", level="info")
                 return TaskResult(True, march_walking_time)
-            if not go_pet_skill(instance_index):
+            if not go_pet_skill(session):
                 log_message("Could not return to the pet skill screen after gathering.", level="warning")
                 return TaskResult(False, PET_SKILL_RESCHEDULE_SECONDS)
             continue
@@ -661,14 +660,14 @@ def activate_daily_pet_skills(instance_index):
         activated = False
         skill_templates = [skill_name for skill_name, _ in PET_SKILLS if not ox_gathered or skill_name != "pet_skill_ox"]
         clicked_skill = click_first_found_template(
-            instance_index,
+            session,
             skill_templates,
             roi="pet_skill_buttons",
             delay=0.8,
         )
         if clicked_skill is not None:
             log_message(f"Found {clicked_skill}, clicking to activate it...", level="info")
-            if click_on_template("pet_skill_use", instance_index, roi="pet_skill_use", delay=1.0):
+            if click_on_template("pet_skill_use", session, roi="pet_skill_use", delay=1.0):
                 activated = True
             else:
                 log_message("Use button NOT found after clicking a pet skill.", level="warning")
@@ -683,7 +682,7 @@ def activate_daily_pet_skills(instance_index):
         for skill_name, timer_roi in PET_SKILLS:
             if ox_gathered and skill_name == "pet_skill_ox":
                 continue
-            seconds = read_screen_time(instance_index, roi=get_roi(timer_roi), debug_label=timer_roi)
+            seconds = read_screen_time(session, roi=get_roi(timer_roi), debug_label=timer_roi)
             if seconds is not None:
                 timers.append(seconds)
 
@@ -694,5 +693,5 @@ def activate_daily_pet_skills(instance_index):
             reschedule = PET_SKILL_RESCHEDULE_SECONDS
             log_message("No timers detected on screen, using default value (6 hours).", level="warning")
 
-        press_android_back_button(instance_index)
+        press_android_back_button(session)
         return TaskResult(True, reschedule)

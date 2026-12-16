@@ -430,6 +430,7 @@ class EmulatorBackend(ABC):
         """Initialize the backend with a logging function and ADB binary."""
         self.log = log_func or logger.info
         self.adb = AdbClient(adb_path)
+        self.stop_signal = stop_signal
 
     @property
     def adb_path(self):
@@ -528,7 +529,7 @@ class EmulatorBackend(ABC):
                     time.sleep(POLL_SECONDS)
                 self.log(f"Instance {name} started.", "success")
                 return True
-            stop_signal.check()
+            self.stop_signal.check()
             self._minimize_windows(minimize, name)
             time.sleep(POLL_SECONDS)
         self.log(f"Could not confirm instance {name} started.", "error")
@@ -1185,7 +1186,7 @@ class WaydroidBackend(_ConfigBackend):
         next_notice = time.time() + 15
         unauthorized_reported = False
         while time.time() < deadline:
-            stop_signal.check()
+            self.stop_signal.check()
             if process is not None and process.poll() is not None:
                 self.log(f"The Waydroid session process of instance {instance_index} exited with code {process.returncode}.", "error")
                 return False

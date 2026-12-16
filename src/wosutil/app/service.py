@@ -18,11 +18,12 @@ from wosutil.app.profiles import delete_profile as delete_profile_action
 from wosutil.app.profiles import save_profile as save_profile_action
 from wosutil.app.selection import load_instance_selection, save_instance_selection
 from wosutil.emulator.backends import create_backend, detect_installed_emulators, platform_emulator_codes
+from wosutil.emulator.emulator_manager import take_screenshot
 from wosutil.emulator.instance_cache import load_instance_cache, save_instance_cache
 from wosutil.preferences import get_emulator_paths, mark_requirements_reminder_seen, save_emulator
+from wosutil.runtime import AutomationRuntime, InstanceSession
 from wosutil.tool.tasks.task_model import TaskSpec
 from wosutil.tool.tool_instances_controller import DEFAULT_MAX_INSTANCES, MultiInstanceToolController
-from wosutil.tool.utc_time import clear_cached_utc_times
 from wosutil.utils import add_log_observer, remove_log_observer, safe_int
 from wosutil.utils import log_message as default_log_message
 
@@ -36,20 +37,20 @@ class WosUtilService:
         self,
         profile_manager,
         task_definitions: dict[str, TaskSpec],
-        backend,
+        runtime: AutomationRuntime,
         emulator: str,
         bus: EventBus | None = None,
         log_buffer: LogBuffer | None = None,
         log_message=None,
         installed_emulators: list | None = None,
     ):
-        """Wire the service around an already built backend.
+        """Wire the service around an already built automation runtime.
 
         Args:
             profile_manager: Manager owning the task profiles.
             task_definitions: Task definition catalog.
-            backend: Active emulator backend.
-            emulator: Emulator code of ``backend``.
+            runtime: Shared automation runtime owning the active backend.
+            emulator: Emulator code of the runtime's backend.
             bus: Event bus shared with the views. A new one is created when
                 omitted.
             log_buffer: Log history shared with the views. A new one is created
@@ -65,7 +66,7 @@ class WosUtilService:
 
         self._profile_manager = profile_manager
         self._task_definitions = task_definitions
-        self._backend = backend
+        self._runtime = runtime
         self._emulator = emulator
 
         self._lock = threading.RLock()
@@ -80,7 +81,7 @@ class WosUtilService:
         self._controller = MultiInstanceToolController(
             log_message=self._log,
             task_definitions=task_definitions,
-            backend=backend,
+            runtime=runtime,
             profiles=profile_manager.profiles,
             dialog_queue=self._dialog_queue,
         )
@@ -248,7 +249,7 @@ class WosUtilService:
         try:
             if force:
                 with self._lock:
-                    backend = self._backend
+                    backend = self._runtime.backend
                 instances = backend.get_instances()
                 save_instance_cache(instances)
                 installed = detect_installed_emulators(get_emulator_paths())
@@ -306,7 +307,7 @@ class WosUtilService:
     def start_tool(self) -> ActionResult:
         """Start the tool on the selected instances."""
         with self._lock:
-            backend = self._backend
+            backend = self._runtime.backend
         if not self._controller.tool_running:
             warnings = backend.check_adb_access()
             if warnings:
@@ -351,12 +352,14 @@ class WosUtilService:
         paths = emulator_paths or get_emulator_paths()
         backend = create_backend(emulator, self._log, emulator_paths=paths)
         with self._lock:
-            self._backend = backend
             self._emulator = emulator
         self._controller.set_backend(backend)
-        clear_cached_utc_times()
         self.refresh_instances(force=True)
         return ActionResult(True)
+
+    def capture_screenshot(self, index: int) -> str | None:
+        """Capture a screenshot from an emulator instance for the Templates screen."""
+        return take_screenshot(InstanceSession(index, self._runtime))
 
     # --- Preferences and profiles ---
 

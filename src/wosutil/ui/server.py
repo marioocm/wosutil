@@ -222,7 +222,7 @@ class AppServer:
         self.service = service
         self.bundle = bundle
         self.startup = dict(startup or {})
-        self.templates = TemplateService()
+        self.templates = TemplateService(capture_screenshot=getattr(service, "capture_screenshot", None))
         self.token = token or secrets.token_urlsafe(32)
         self.host = host
         self._requested_port = port

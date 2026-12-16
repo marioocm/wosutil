@@ -67,8 +67,7 @@ class TemplateServiceTests(unittest.TestCase):
         """Capture reads the temp file before deleting it."""
         capture = self.root / "capture.png"
         Image.new("RGB", (30, 20), (0, 0, 0)).save(capture)
-        with patch("wosutil.app.templates.take_screenshot", return_value=str(capture)):
-            info = TemplateService().capture(2)
+        info = TemplateService(capture_screenshot=lambda _index: str(capture)).capture(2)
         self.assertEqual((info["width"], info["height"]), (30, 20))
         self.assertEqual(info["source"], "Instance 2")
         self.assertFalse(capture.exists())

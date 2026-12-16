@@ -16,13 +16,12 @@ from wosutil.config import WHITEOUT_PACKAGE
 from wosutil.emulator.emulator_manager import (
     check_emulator_health,
     force_restart_emulator,
-    invalidate_adb_verification,
     is_wos_installed,
-    set_active_backend,
     verify_adb_connected,
 )
 from wosutil.preferences import get_remember_schedule
-from wosutil.stop import ToolStopped, stop_signal
+from wosutil.runtime import AutomationRuntime, InstanceSession
+from wosutil.stop import ToolStopped
 from wosutil.tool.tasks.task_model import TaskState
 from wosutil.tool.tasks.task_schedule import (
     build_task_state,
@@ -75,6 +74,7 @@ class InstanceRuntime:
     launch_attempts: int = 0
     retry_blocked_until: float = 0.0
     aborted: bool = False
+    session: InstanceSession | None = None
 
     @property
     def is_active(self):
@@ -121,21 +121,21 @@ def pick_scheduled_task(task_state: list[TaskState], now: float):
 class MultiInstanceToolController:
     """Run the selected profiles across emulator instances."""
 
-    def __init__(self, log_message, task_definitions, backend, profiles, dialog_queue=None):
+    def __init__(self, log_message, task_definitions, runtime: AutomationRuntime, profiles, dialog_queue=None):
         """Initialize the controller.
 
         Args:
             log_message: Logging function.
             task_definitions (dict): Task definitions.
-            backend: The emulator backend used to start/stop instances. It
-                also becomes the active backend for every ADB command.
+            runtime (AutomationRuntime): Shared automation runtime that owns
+                the active emulator backend and its ADB state.
             profiles (dict): Task profiles (name -> task ids).
             dialog_queue (queue.Queue, optional): Queue where worker threads
                 push (title, text) pairs the GUI must show as dialogs.
         """
         self.log_message = log_message
         self.task_definitions = task_definitions
-        self.backend = backend
+        self.runtime = runtime
         self.profiles = profiles
         self.dialog_queue = dialog_queue
 
@@ -143,7 +143,7 @@ class MultiInstanceToolController:
         # Seconds between emulator health probes while tasks run.
         self.health_check_interval = 60
         self.tool_running = False
-        self.tool_should_stop = stop_signal
+        self.tool_should_stop = runtime.stop_signal
 
         self._state_lock = threading.RLock()
         self._schedule_lock = threading.Lock()
@@ -152,14 +152,21 @@ class MultiInstanceToolController:
         self._max_instances = DEFAULT_MAX_INSTANCES
         self._task_schedule = None
 
-        set_active_backend(backend)
-
     # --- Public state used by the GUI ---
 
     def set_backend(self, backend):
-        """Replace the emulator backend and make it the active ADB target."""
-        self.backend = backend
-        set_active_backend(backend)
+        """Replace the emulator backend and discard per-instance session state.
+
+        Sessions created for the previous backend must not be reused with the
+        new emulator: their cached clock/Bear Hunt state is cleared and they are
+        dropped so the next worker creates a fresh session.
+        """
+        with self._state_lock:
+            for instance_runtime in self.instances.values():
+                if instance_runtime.session is not None:
+                    instance_runtime.session.clear_cached_times()
+                instance_runtime.session = None
+        self.runtime.set_backend(backend)
 
     def set_max_instances(self, value):
         """Set the maximum number of simultaneously open emulators."""
@@ -231,7 +238,7 @@ class MultiInstanceToolController:
         self.tool_should_stop.clear()
 
         if not adb_checked:
-            adb_warnings = self.backend.check_adb_access()
+            adb_warnings = self.runtime.backend.check_adb_access()
             if adb_warnings:
                 for warning in adb_warnings:
                     self.log_message(warning, level="error")
@@ -351,11 +358,23 @@ class MultiInstanceToolController:
 
     # --- Worker ---
 
+    def _session_for(self, index):
+        """Return the per-instance session, creating it on first use."""
+        with self._state_lock:
+            runtime = self.instances.get(index)
+            if runtime is None:
+                return None
+            if runtime.session is None:
+                runtime.session = InstanceSession(index, self.runtime)
+            return runtime.session
+
     def _run_instance(self, index):
         """Run one instance worker, always releasing its slot afterwards."""
         with instance_log_context(index):
             try:
-                self._instance_worker(index)
+                session = self._session_for(index)
+                if session is not None:
+                    self._instance_worker(session)
             except ToolStopped:
                 self.log_message(f"Tool stopped while working on instance {index}.", "info")
             except Exception as e:
@@ -375,52 +394,54 @@ class MultiInstanceToolController:
                     self._close_instance(index)
                 self._release_slot(index, threading.current_thread())
 
-    def _instance_worker(self, index):
+    def _instance_worker(self, session):
         """Open the instance, prepare the game and run its task loop."""
         with self._state_lock:
-            runtime = self.instances.get(index)
+            runtime = self.instances.get(session.index)
         if runtime is None:
             return
         state = runtime.state
         state.opening = True
         state.current_task_name = None
 
-        if not self._open_instance(index):
+        if not self._open_instance(session):
             return
-        if not self._prepare_game(index, state):
+        if not self._prepare_game(session, state):
             return
-        self._run_task_loop(index, state)
+        self._run_task_loop(session, state)
 
-    def _open_instance(self, index):
+    def _open_instance(self, session):
         """Start the emulator and make sure ADB and the game are reachable."""
+        index = session.index
         if self.tool_should_stop.is_set():
             return False
         self._forget_adb_verification(index)
-        if not self.backend.start_instance(index):
+        if not session.backend.start_instance(index):
             self._record_launch_failure(index)
             return False
         if self.tool_should_stop.is_set():
             return False
 
-        if not verify_adb_connected(index):
+        if not verify_adb_connected(session):
             self.log_message(f"Could not connect ADB to instance {index}. Restarting the emulator...", "error")
-            if not force_restart_emulator(index, self.backend) or not verify_adb_connected(index):
+            if not force_restart_emulator(session) or not verify_adb_connected(session):
                 self.log_message(f"ADB connection still failed after restart for instance {index}.", "error")
                 self._record_launch_failure(index)
                 return False
 
         # The game missing is a permanent condition: closing/restarting the
         # emulator can never fix it, so abort this instance instead of looping.
-        if not is_wos_installed(index):
+        if not is_wos_installed(session):
             self._abort_instance(index)
             return False
         return True
 
-    def _prepare_game(self, index, state):
+    def _prepare_game(self, session, state):
         """Launch the game, sync its clock and reconcile the task schedule."""
+        index = session.index
         from wosutil.tool.tasks.navigation import launch_and_reach_city_screen
 
-        if not retry_operation(lambda: launch_and_reach_city_screen(instance_index=index), max_attempts=3, delay=5.0, retry_on_false=True):
+        if not retry_operation(lambda: launch_and_reach_city_screen(session), max_attempts=3, delay=5.0, retry_on_false=True):
             self.log_message(f"Could not launch the game on instance {index}.", "error")
             self._record_launch_failure(index)
             return False
@@ -437,26 +458,27 @@ class MultiInstanceToolController:
         # The game clock is the first thing to sync every time an instance is
         # opened: several tasks reschedule to 00:00 UTC.
         try:
-            sync_utc_time(index)
+            sync_utc_time(session)
         except Exception as e:
             self.log_message(f"Error syncing the game UTC clock on instance {index}: {e}", "error")
 
         from wosutil.tool.tasks.tasks.bear_trap import reconcile_bear_trap_schedule
 
-        if state.tasks and reconcile_bear_trap_schedule(index, state.tasks):
+        if state.tasks and reconcile_bear_trap_schedule(session, state.tasks):
             self._persist_schedules()
         return True
 
-    def _run_task_loop(self, index, state):
+    def _run_task_loop(self, session, state):
         """Run the scheduled tasks of one instance until it is idle or stopped."""
+        index = session.index
         last_health_check = time.time()
         while not self.tool_should_stop.is_set():
             now = time.time()
 
             if now - last_health_check > self.health_check_interval:
-                if not check_emulator_health(index):
+                if not check_emulator_health(session):
                     self.log_message(f"Emulator instance {index} appears to be hanging. Attempting restart...", "warning")
-                    if force_restart_emulator(index, self.backend) and retry_operation(lambda: verify_adb_connected(index), max_attempts=3, delay=2.0, retry_on_false=True):
+                    if force_restart_emulator(session) and retry_operation(lambda: verify_adb_connected(session), max_attempts=3, delay=2.0, retry_on_false=True):
                         self.log_message(f"Emulator instance {index} restarted successfully during operation.", "success")
                     else:
                         self.log_message(f"Could not recover emulator instance {index}.", "error")
@@ -483,7 +505,7 @@ class MultiInstanceToolController:
             state.current_task_name = task.spec.name
             self.log_message(f"Executing task '{state.current_task_name}' on instance {index}...", "info")
             try:
-                result = task.spec.function(instance_index=index)
+                result = task.spec.function(session)
                 if result.reschedule_seconds is not None and result.reschedule_seconds > 0:
                     task.reschedule_seconds = result.reschedule_seconds
                 if result.ok:
@@ -542,13 +564,13 @@ class MultiInstanceToolController:
     def _forget_adb_verification(self, index):
         """Discard the cached ADB verification of an instance, if resolvable."""
         with suppress(Exception):
-            invalidate_adb_verification(self.backend.get_serial(index))
+            self.runtime.invalidate_adb_verification(self.runtime.get_serial(index))
 
     def _close_instance(self, index):
         """Close an emulator instance, logging (but not raising) failures."""
         self._forget_adb_verification(index)
         try:
-            self.backend.stop_instance(index)
+            self.runtime.backend.stop_instance(index)
         except Exception as e:
             self.log_message(f"Error closing emulator instance {index}: {e}", "error")
 

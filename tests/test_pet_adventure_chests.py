@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import call, patch
 
+from tests.helpers import make_session
 from wosutil.tool.tasks.navigation import ensure_pet_adventure_screen
 from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.pets import (
@@ -18,6 +19,8 @@ from wosutil.tool.tasks.tasks.pets import (
     start_pet_adventure_chest,
     start_pet_adventure_chests,
 )
+
+SESSION = make_session(0)
 
 
 class TestMergePetAdventureChestMatches(unittest.TestCase):
@@ -148,7 +151,7 @@ class TestDetectPetAdventureChests(unittest.TestCase):
             [],  # chest1 in shot2
             [],  # chest1_ready in shot2
         ]
-        chests = detect_pet_adventure_chests(0)
+        chests = detect_pet_adventure_chests(SESSION)
         self.assertIsNotNone(chests)
         # chest3 (start), chest2 (ready) and chest1 (ready) merged from both shots
         self.assertEqual(len(chests), 3)
@@ -168,7 +171,7 @@ class TestDetectPetAdventureChests(unittest.TestCase):
             return []
 
         self.find_multiple_templates.side_effect = fake_find
-        chests = detect_pet_adventure_chests(0)
+        chests = detect_pet_adventure_chests(SESSION)
         self.assertIsNotNone(chests)
         self.assertEqual(len(chests), 3)
         filling = [c for c in chests if c["state"] == "filling"]
@@ -179,7 +182,7 @@ class TestDetectPetAdventureChests(unittest.TestCase):
     def test_returns_none_when_no_screenshot(self):
         """Detection returns None if a screenshot cannot be taken."""
         self.take_screenshot.side_effect = ["/tmp/shot1.png", None]
-        self.assertIsNone(detect_pet_adventure_chests(0))
+        self.assertIsNone(detect_pet_adventure_chests(SESSION))
 
 
 class TestStartPetAdventureChest(unittest.TestCase):
@@ -202,27 +205,27 @@ class TestStartPetAdventureChest(unittest.TestCase):
     def test_starts_chest_when_both_buttons_found(self):
         """The chest is started by clicking chest, select pet and start buttons."""
         self.click_template.side_effect = [True, True]
-        result = start_pet_adventure_chest(0, 150, 250)
+        result = start_pet_adventure_chest(SESSION, 150, 250)
         self.assertTrue(result)
-        self.click_on_coordinates.assert_called_once_with(150, 250, 0, delay=1.0)
+        self.click_on_coordinates.assert_called_once_with(150, 250, SESSION, delay=1.0)
         self.click_template.assert_has_calls(
             [
-                call("pet_adventure_select_pet_button", 0, delay=1.0),
-                call("pet_adventure_start_button", 0, delay=1.5),
+                call("pet_adventure_select_pet_button", SESSION, delay=1.0),
+                call("pet_adventure_start_button", SESSION, delay=1.5),
             ]
         )
 
     def test_back_button_pressed_after_starting(self):
         """An Android back press follows the start click to return to the chests."""
         self.click_template.side_effect = [True, True]
-        result = start_pet_adventure_chest(0, 150, 250)
+        result = start_pet_adventure_chest(SESSION, 150, 250)
         self.assertTrue(result)
         self.press_back.assert_called_once()
 
     def test_false_when_not_on_pet_adventure_screen(self):
         """Starting is aborted if we are not on the pet adventure screen."""
         self.ensure.return_value = False
-        result = start_pet_adventure_chest(0, 150, 250)
+        result = start_pet_adventure_chest(SESSION, 150, 250)
         self.assertFalse(result)
         self.click_on_coordinates.assert_not_called()
         self.click_template.assert_not_called()
@@ -231,13 +234,13 @@ class TestStartPetAdventureChest(unittest.TestCase):
         """Starting fails if the back press after start does not return to the menu."""
         self.click_template.side_effect = [True, True]
         self.ensure.side_effect = [True, False]
-        result = start_pet_adventure_chest(0, 150, 250)
+        result = start_pet_adventure_chest(SESSION, 150, 250)
         self.assertFalse(result)
 
     def test_retries_select_pet_search_before_giving_up(self):
         """The select pet search is retried once before returning already_active."""
         self.click_template.side_effect = [False, True, True]
-        result = start_pet_adventure_chest(0, 150, 250)
+        result = start_pet_adventure_chest(SESSION, 150, 250)
         self.assertTrue(result)
         self.assertEqual(self.click_template.call_count, 3)
         self.time_sleep.assert_called()
@@ -249,15 +252,15 @@ class TestStartPetAdventureChest(unittest.TestCase):
         a second blind press; the screen is verified afterwards instead.
         """
         self.click_template.side_effect = [False, False]
-        result = start_pet_adventure_chest(0, 150, 250)
+        result = start_pet_adventure_chest(SESSION, 150, 250)
         self.assertEqual(result, "already_active")
         self.press_back.assert_called_once()
-        self.ensure.assert_called_with(0)
+        self.ensure.assert_called_with(SESSION)
 
     def test_no_attempts_when_start_button_missing(self):
         """Returning no_attempts when the start button is not found."""
         self.click_template.side_effect = [True, False]
-        result = start_pet_adventure_chest(0, 150, 250)
+        result = start_pet_adventure_chest(SESSION, 150, 250)
         self.assertEqual(result, "no_attempts")
         self.assertEqual(self.press_back.call_count, 2)
 
@@ -292,7 +295,7 @@ class TestStartPetAdventureChests(unittest.TestCase):
             [self._chest(100, 200, 3, "filling"), self._chest(300, 500, 2, "filling"), self._chest(500, 800, 1, "filling")],
         ]
         self.start_chest.return_value = True
-        result = start_pet_adventure_chests(0)
+        result = start_pet_adventure_chests(SESSION)
         self.assertEqual(result, "done")
         centers = [tuple(c.args[1:3]) for c in self.start_chest.call_args_list]
         # chest 3 first, then type 2, then type 1
@@ -307,7 +310,7 @@ class TestStartPetAdventureChests(unittest.TestCase):
             [self._chest(100, 200, 3, "start"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")],
         ]
         self.start_chest.side_effect = ["already_active", True, True]
-        result = start_pet_adventure_chests(0)
+        result = start_pet_adventure_chests(SESSION)
         self.assertEqual(result, "done")
         centers = [tuple(c.args[1:3]) for c in self.start_chest.call_args_list]
         # each chest attempted exactly once, chest 3 first (skipped), then 2 and 1
@@ -329,7 +332,7 @@ class TestStartPetAdventureChests(unittest.TestCase):
             [self._chest(100, 200, 1, "start"), self._chest(300, 500, 1, "start"), self._chest(500, 800, 1, "start")],
         ]
         self.start_chest.return_value = True
-        result = start_pet_adventure_chests(0)
+        result = start_pet_adventure_chests(SESSION)
         self.assertEqual(result, "done")
         centers = [tuple(c.args[1:3]) for c in self.start_chest.call_args_list]
         self.assertEqual(centers, [(624, 832), (145, 240), (345, 540), (545, 840)])
@@ -339,13 +342,13 @@ class TestStartPetAdventureChests(unittest.TestCase):
         """The no_attempts result is returned to the caller."""
         self.detect.side_effect = [[self._chest(100, 200, 3, "start"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")]]
         self.start_chest.return_value = "no_attempts"
-        result = start_pet_adventure_chests(0)
+        result = start_pet_adventure_chests(SESSION)
         self.assertEqual(result, "no_attempts")
 
     def test_failed_when_no_chests_detected(self):
         """Detection never finding the 3 chests makes the helper return failed."""
         self.detect.return_value = None
-        result = start_pet_adventure_chests(0)
+        result = start_pet_adventure_chests(SESSION)
         self.assertEqual(result, "failed")
 
 
@@ -366,19 +369,19 @@ class TestEnsurePetAdventureScreen(unittest.TestCase):
     def test_returns_true_when_already_on_screen(self):
         """No back press is needed when already on the pet adventure screen."""
         self.is_on_screen.return_value = True
-        self.assertTrue(ensure_pet_adventure_screen(0))
+        self.assertTrue(ensure_pet_adventure_screen(SESSION))
         self.press_back.assert_not_called()
 
     def test_presses_back_to_close_panel_then_succeeds(self):
         """A missing screen detection triggers a back press, then succeeds."""
         self.is_on_screen.side_effect = [False, True]
-        self.assertTrue(ensure_pet_adventure_screen(0))
+        self.assertTrue(ensure_pet_adventure_screen(SESSION))
         self.press_back.assert_called_once()
 
     def test_returns_false_when_never_on_screen(self):
         """Returns False when the screen is never detected after retries."""
         self.is_on_screen.return_value = False
-        self.assertFalse(ensure_pet_adventure_screen(0))
+        self.assertFalse(ensure_pet_adventure_screen(SESSION))
 
 
 class TestOpenPetAdventureChest(unittest.TestCase):
@@ -399,17 +402,17 @@ class TestOpenPetAdventureChest(unittest.TestCase):
 
     def test_opens_chest_when_on_pet_adventure_screen(self):
         """The ready chest is opened by clicking it and the claim position."""
-        result = open_pet_adventure_chest(0, 150, 250)
+        result = open_pet_adventure_chest(SESSION, 150, 250)
         self.assertTrue(result)
         calls = [c.args[:3] for c in self.click_on_coordinates.call_args_list]
-        self.assertIn((150, 250, 0), calls)
-        self.assertIn((371, 810, 0), calls)
+        self.assertIn((150, 250, SESSION), calls)
+        self.assertIn((371, 810, SESSION), calls)
         self.assertEqual(self.press_back.call_count, 2)
 
     def test_returns_false_when_not_on_pet_adventure_screen(self):
         """Opening is aborted if we are not on the pet adventure screen."""
         self.ensure.return_value = False
-        result = open_pet_adventure_chest(0, 150, 250)
+        result = open_pet_adventure_chest(SESSION, 150, 250)
         self.assertFalse(result)
         self.click_on_coordinates.assert_not_called()
 
@@ -432,22 +435,22 @@ class TestSendPetAdventureChestsReschedule(unittest.TestCase):
         """A missing side menu button means no daily attempts: reschedule to 00:00 UTC."""
         self.go_pet_adventure.return_value = False
         self.midnight.return_value = 12345.0
-        result = send_pet_adventure_chests(0)
+        result = send_pet_adventure_chests(SESSION)
         self.assertEqual(result, TaskResult(True, 12345.0))
-        self.midnight.assert_called_once_with(0, fallback=PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS)
+        self.midnight.assert_called_once_with(SESSION, fallback=PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS)
 
     def test_uses_daily_limit_fallback_when_no_utc_clock(self):
         """Without a UTC clock the task falls back to the daily limit reschedule."""
         self.go_pet_adventure.return_value = False
         self.midnight.return_value = PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS
-        result = send_pet_adventure_chests(0)
+        result = send_pet_adventure_chests(SESSION)
         self.assertEqual(result, TaskResult(True, PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS))
 
     def test_keeps_five_hour_reschedule_when_side_menu_opens(self):
         """The 5-hour reschedule is untouched when navigation succeeds."""
         self.go_pet_adventure.return_value = True
         self.is_on_screen.return_value = False
-        result = send_pet_adventure_chests(0)
+        result = send_pet_adventure_chests(SESSION)
         # Not on the pet adventure screen after navigating keeps the 5h schedule
         self.assertEqual(result, TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
 
@@ -495,14 +498,14 @@ class TestSendPetAdventureChestsRetryDetection(unittest.TestCase):
             [self._chest(100, 200, 2, "start"), self._chest(300, 500, 1, "start")],
             [self._chest(100, 200, 2, "start"), self._chest(300, 500, 1, "start"), self._chest(500, 800, 1, "start")],
         ]
-        result = send_pet_adventure_chests(0)
+        result = send_pet_adventure_chests(SESSION)
         self.assertEqual(result, TaskResult(True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
-        self.start_chests.assert_called_once_with(0)
+        self.start_chests.assert_called_once_with(SESSION)
 
     def test_aborts_after_retries_when_chests_never_appear(self):
         """The task aborts when fewer than 3 chests never become visible."""
         self.detect.return_value = [self._chest(100, 200, 2, "start"), self._chest(300, 500, 1, "start")]
-        result = send_pet_adventure_chests(0)
+        result = send_pet_adventure_chests(SESSION)
         self.assertEqual(result, TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
         self.start_chests.assert_not_called()
 

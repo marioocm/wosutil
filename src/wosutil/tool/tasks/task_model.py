@@ -3,6 +3,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from wosutil.runtime import InstanceSession
+
 
 @dataclass(frozen=True)
 class TaskResult:
@@ -19,7 +21,7 @@ class TaskSpec:
     id: str
     name: str
     description: str
-    function: Callable[..., TaskResult]
+    function: Callable[[InstanceSession], TaskResult]
     priority: int
     reschedule_seconds: float
     category: str

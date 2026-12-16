@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import patch
 
+from tests.helpers import make_session
 from wosutil.emulator.image_utils import parse_utc_text
 from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.daily import claim_vip_daily_rewards
@@ -12,7 +13,6 @@ from wosutil.tool.tasks.tasks.pets import (
 )
 from wosutil.tool.utc_time import (
     _TASK_LIST_POPUP_MAX_CLOSES,
-    clear_cached_utc_times,
     get_cached_bear_hunt_times,
     get_cached_utc_time,
     get_seconds_until_utc_midnight,
@@ -66,40 +66,36 @@ class TestUtcCacheAndReschedule(unittest.TestCase):
     """Test cases for the cached clock and its reschedule helpers."""
 
     def setUp(self):
-        """Start from an empty cache."""
-        clear_cached_utc_times()
-
-    def tearDown(self):
-        """Leave no cached state behind."""
-        clear_cached_utc_times()
+        """Start from an empty per-session cache."""
+        self.session = make_session(0)
 
     def test_cache_set_and_get(self):
         """The cached clock survives a set/get round trip."""
         utc = (8, 10, 11, 12, 26)
-        set_cached_utc_time(0, utc)
-        self.assertEqual(get_cached_utc_time(0), utc)
-        self.assertIsNone(get_cached_utc_time(1))
+        set_cached_utc_time(self.session, utc)
+        self.assertEqual(get_cached_utc_time(self.session), utc)
+        self.assertIsNone(get_cached_utc_time(make_session(1)))
 
     def test_clear_removes_instance_entry(self):
         """Storing None removes the cached clock of only that instance."""
-        set_cached_utc_time(0, (8, 10, 11, 12, 26))
-        set_cached_utc_time(0, None)
-        self.assertIsNone(get_cached_utc_time(0))
+        set_cached_utc_time(self.session, (8, 10, 11, 12, 26))
+        set_cached_utc_time(self.session, None)
+        self.assertIsNone(get_cached_utc_time(self.session))
 
     def test_seconds_until_midnight(self):
         """At 11:12:26 the wait until 00:00 UTC is 86400 - 11:12:26."""
-        set_cached_utc_time(0, (8, 10, 11, 12, 26))
-        self.assertEqual(get_seconds_until_utc_midnight(0), 86400 - (11 * 3600 + 12 * 60 + 26))
+        set_cached_utc_time(self.session, (8, 10, 11, 12, 26))
+        self.assertEqual(get_seconds_until_utc_midnight(self.session), 86400 - (11 * 3600 + 12 * 60 + 26))
 
     def test_seconds_until_midnight_at_exact_midnight(self):
         """At exactly 00:00:00 the task waits a full day."""
-        set_cached_utc_time(0, (8, 10, 0, 0, 0))
-        self.assertEqual(get_seconds_until_utc_midnight(0), 86400)
+        set_cached_utc_time(self.session, (8, 10, 0, 0, 0))
+        self.assertEqual(get_seconds_until_utc_midnight(self.session), 86400)
 
     def test_seconds_until_midnight_fallback(self):
         """Without a cached clock the fallback is returned."""
-        self.assertEqual(get_seconds_until_utc_midnight(0, fallback=12345.0), 12345.0)
-        self.assertIsNone(get_seconds_until_utc_midnight(0))
+        self.assertEqual(get_seconds_until_utc_midnight(self.session, fallback=12345.0), 12345.0)
+        self.assertIsNone(get_seconds_until_utc_midnight(self.session))
 
     def test_seconds_until_midnight_stale_cache_after_midnight(self):
         """A clock read at 23:59:11 crossing midnight still waits for the NEXT midnight.
@@ -109,8 +105,8 @@ class TestUtcCacheAndReschedule(unittest.TestCase):
         instead of ~23 hours, causing a busy loop.
         """
         with patch("wosutil.tool.utc_time.time.time", side_effect=[1000.0, 1000.0 + 48 * 60]):
-            set_cached_utc_time(0, (8, 10, 23, 59, 11))
-            self.assertEqual(get_seconds_until_utc_midnight(0), 86400 - (48 * 60 - 49))
+            set_cached_utc_time(self.session, (8, 10, 23, 59, 11))
+            self.assertEqual(get_seconds_until_utc_midnight(self.session), 86400 - (48 * 60 - 49))
 
 
 class TestSyncUtcTime(unittest.TestCase):
@@ -118,7 +114,7 @@ class TestSyncUtcTime(unittest.TestCase):
 
     def setUp(self):
         """Start from an empty cache."""
-        clear_cached_utc_times()
+        self.session = make_session(0)
         self.patchers = [
             patch("wosutil.tool.utc_time.ensure_world_screen"),
             patch("wosutil.tool.utc_time.click_on_coordinates"),
@@ -133,21 +129,20 @@ class TestSyncUtcTime(unittest.TestCase):
         self.read_screen_utc_time.return_value = (8, 10, 11, 12, 26)
         self.read_bear_hunts.return_value = [(2026, 8, 11, 19, 0)]
         self.addCleanup(lambda: [p.stop() for p in self.patchers])
-        self.addCleanup(clear_cached_utc_times)
 
     def test_success_reads_and_caches_clock(self):
         """The schedule panel is opened, read, closed and the clock cached."""
-        self.assertTrue(sync_utc_time(0))
-        self.click_on_coordinates.assert_called_once_with(98, 24, 0, delay=1.0)
+        self.assertTrue(sync_utc_time(self.session))
+        self.click_on_coordinates.assert_called_once_with(98, 24, self.session, delay=1.0)
         self.read_screen_utc_time.assert_called_once()
         self.press_back.assert_called_once()
-        self.assertEqual(get_cached_utc_time(0), (8, 10, 11, 12, 26))
+        self.assertEqual(get_cached_utc_time(self.session), (8, 10, 11, 12, 26))
 
     def test_success_caches_bear_hunt_times(self):
         """The Bear Hunt entries read from the task list are cached."""
-        self.assertTrue(sync_utc_time(0))
-        self.read_bear_hunts.assert_called_once_with(0, (8, 10, 11, 12, 26))
-        self.assertEqual(get_cached_bear_hunt_times(0), [(2026, 8, 11, 19, 0)])
+        self.assertTrue(sync_utc_time(self.session))
+        self.read_bear_hunts.assert_called_once_with(self.session, (8, 10, 11, 12, 26))
+        self.assertEqual(get_cached_bear_hunt_times(self.session), [(2026, 8, 11, 19, 0)])
 
     def test_popups_closed_before_reading_clock(self):
         """Popups over the panel are closed, including the ones revealed below."""
@@ -163,7 +158,7 @@ class TestSyncUtcTime(unittest.TestCase):
 
         self.click_on_template.side_effect = fake_click
         self.read_screen_utc_time.side_effect = fake_read
-        self.assertTrue(sync_utc_time(0))
+        self.assertTrue(sync_utc_time(self.session))
         self.assertEqual(events[:3], ["popup", "popup", "popup"])
         self.assertEqual(events[3], "read")
         self.assertEqual(self.click_on_template.call_count, 3)
@@ -172,42 +167,42 @@ class TestSyncUtcTime(unittest.TestCase):
     def test_popup_close_gives_up_after_cap(self):
         """An endlessly found close button does not loop forever."""
         self.click_on_template.return_value = True
-        self.assertTrue(sync_utc_time(0))
+        self.assertTrue(sync_utc_time(self.session))
         self.assertEqual(self.click_on_template.call_count, _TASK_LIST_POPUP_MAX_CLOSES)
         self.read_screen_utc_time.assert_called_once()
 
     def test_failure_when_not_on_world_screen(self):
         """The sync aborts without clicking when the world screen is unreachable."""
         self.ensure_world_screen.return_value = False
-        self.assertFalse(sync_utc_time(0))
+        self.assertFalse(sync_utc_time(self.session))
         self.click_on_coordinates.assert_not_called()
         self.read_screen_utc_time.assert_not_called()
         self.read_bear_hunts.assert_not_called()
-        self.assertIsNone(get_cached_utc_time(0))
-        self.assertEqual(get_cached_bear_hunt_times(0), [])
+        self.assertIsNone(get_cached_utc_time(self.session))
+        self.assertEqual(get_cached_bear_hunt_times(self.session), [])
 
     def test_failure_when_clock_not_readable(self):
         """A failed read returns False and leaves the cache empty."""
         self.read_screen_utc_time.return_value = None
-        self.assertFalse(sync_utc_time(0))
+        self.assertFalse(sync_utc_time(self.session))
         self.press_back.assert_called_once()
         self.read_bear_hunts.assert_not_called()
-        self.assertEqual(get_cached_bear_hunt_times(0), [])
+        self.assertEqual(get_cached_bear_hunt_times(self.session), [])
 
     def test_failed_read_clears_previous_cache(self):
         """An unreadable clock clears any previously cached value."""
-        set_cached_utc_time(0, (8, 9, 22, 0, 0))
+        set_cached_utc_time(self.session, (8, 9, 22, 0, 0))
         self.read_screen_utc_time.return_value = None
-        self.assertFalse(sync_utc_time(0))
-        self.assertIsNone(get_cached_utc_time(0))
+        self.assertFalse(sync_utc_time(self.session))
+        self.assertIsNone(get_cached_utc_time(self.session))
 
     def test_failed_read_clears_previous_bear_hunt_times(self):
         """A failed schedule read must not leave stale Bear Hunt times behind."""
-        set_cached_bear_hunt_times(0, [(2026, 8, 11, 19, 0)])
+        set_cached_bear_hunt_times(self.session, [(2026, 8, 11, 19, 0)])
         self.read_bear_hunts.side_effect = RuntimeError("boom")
         with self.assertRaises(RuntimeError):
-            sync_utc_time(0)
-        self.assertEqual(get_cached_bear_hunt_times(0), [])
+            sync_utc_time(self.session)
+        self.assertEqual(get_cached_bear_hunt_times(self.session), [])
 
 
 class TestParseTaskListSchedule(unittest.TestCase):
@@ -367,6 +362,10 @@ class TestParseTaskListSchedule(unittest.TestCase):
 class TestTasksRescheduleToUtcMidnight(unittest.TestCase):
     """Test that the daily tasks reschedule to 00:00 UTC through the clock helpers."""
 
+    def setUp(self):
+        """Create a fresh session for each task call."""
+        self.session = make_session(0)
+
     def test_claim_pet_adventure_ally_treasure_returns_utc_midnight(self):
         """The ally treasure task reschedules to the next 00:00 UTC on success."""
         with (
@@ -379,7 +378,7 @@ class TestTasksRescheduleToUtcMidnight(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
             patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=43200.0),
         ):
-            result = claim_pet_adventure_ally_treasure(0)
+            result = claim_pet_adventure_ally_treasure(self.session)
         self.assertEqual(result, TaskResult(True, 43200.0))
 
     def test_claim_vip_daily_rewards_returns_utc_midnight(self):
@@ -391,25 +390,25 @@ class TestTasksRescheduleToUtcMidnight(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.daily.press_android_back_button"),
             patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=3600.0),
         ):
-            result = claim_vip_daily_rewards(0)
+            result = claim_vip_daily_rewards(self.session)
         self.assertEqual(result, TaskResult(True, 3600.0))
 
     def test_pet_adventure_no_attempts_returns_utc_midnight(self):
         """Exhausted daily chest attempts reschedule to the next 00:00 UTC."""
         with patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"), patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=7777.0):
-            result = _finish_pet_adventure_starts(0, "no_attempts")
+            result = _finish_pet_adventure_starts(self.session, "no_attempts")
         self.assertEqual(result, TaskResult(True, 7777.0))
 
     def test_pet_adventure_failed_keeps_default_reschedule(self):
         """A failed chest start keeps the default 5h reschedule."""
         with patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"):
-            result = _finish_pet_adventure_starts(0, "failed")
+            result = _finish_pet_adventure_starts(self.session, "failed")
         self.assertEqual(result, TaskResult(False, 5 * 60 * 60))
 
     def test_pet_adventure_done_keeps_default_reschedule(self):
         """A clean start keeps the default 5h reschedule (filling chests)."""
         with patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"):
-            result = _finish_pet_adventure_starts(0, "done")
+            result = _finish_pet_adventure_starts(self.session, "done")
         self.assertEqual(result, TaskResult(True, 5 * 60 * 60))
 
 

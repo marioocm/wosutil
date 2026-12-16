@@ -22,7 +22,7 @@ def _spec(task_id, reschedule_seconds=3600, priority=5):
         id=task_id,
         name=task_id,
         description="",
-        function=lambda instance_index: TaskResult(True),
+        function=lambda session: TaskResult(True),
         priority=priority,
         reschedule_seconds=reschedule_seconds,
         category="test",

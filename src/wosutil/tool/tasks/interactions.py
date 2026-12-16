@@ -13,18 +13,18 @@ from wosutil.emulator.image_utils import (
 from wosutil.utils import get_roi, get_template_path, log_message
 
 
-def click_leftmost_template(instance_index, template_name, delay=CLICK_DELAY):
+def click_leftmost_template(session, template_name, delay=CLICK_DELAY):
     """Click the left-most occurrence of a template on the current screen.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         template_name (str): Template name in ``TEMPLATE_PATHS``.
         delay (float): Delay after the click.
 
     Returns:
         bool: True when at least one template was found and clicked.
     """
-    screenshot_path = take_screenshot(instance_index)
+    screenshot_path = take_screenshot(session)
     if not screenshot_path:
         return False
     template_path = get_template_path(template_name)
@@ -38,7 +38,7 @@ def click_leftmost_template(instance_index, template_name, delay=CLICK_DELAY):
             log_message(f"Template '{template_name}' NOT found on screen.", level="warning")
             return False
         x, y, width, height = min(matches, key=lambda box: box[0])
-        click_on_coordinates(x + width // 2, y + height // 2, instance_index, delay=delay)
+        click_on_coordinates(x + width // 2, y + height // 2, session, delay=delay)
         log_message(f"Template '{template_name}' found, clicking its left-most match.", level="success")
         return True
     finally:
@@ -79,7 +79,7 @@ def _resolve_roi(roi, action):
     return resolved
 
 
-def click_first_found_template(instance_index, templates, roi=None, delay=CLICK_DELAY, screenshot_path=None):
+def click_first_found_template(session, templates, roi=None, delay=CLICK_DELAY, screenshot_path=None):
     """Tries to find and click the first template in the list that matches.
 
     Takes a single screenshot and searches every template against it, clicking
@@ -90,7 +90,7 @@ def click_first_found_template(instance_index, templates, roi=None, delay=CLICK_
     the template needs gray-scale matching.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         templates (list): Template names or (template_name, gray) tuples.
         roi (tuple, str or None, optional): Region of interest as an (x, y, w, h)
             tuple, or an ROI name in the ROI dict (resolved via get_roi, fails
@@ -111,7 +111,7 @@ def click_first_found_template(instance_index, templates, roi=None, delay=CLICK_
 
     owned_screenshot = screenshot_path is None
     if screenshot_path is None:
-        screenshot_path = take_screenshot(instance_index)
+        screenshot_path = take_screenshot(session)
     if not screenshot_path:
         log_message("Could not take a screenshot to search the templates.", level="error")
         return None
@@ -121,7 +121,7 @@ def click_first_found_template(instance_index, templates, roi=None, delay=CLICK_
                 template_name, gray = entry
             else:
                 template_name, gray = entry, False
-            if click_on_template(template_name, instance_index, roi=resolved_roi, delay=delay, gray=gray, screenshot_path=screenshot_path):
+            if click_on_template(template_name, session, roi=resolved_roi, delay=delay, gray=gray, screenshot_path=screenshot_path):
                 return template_name
         return None
     finally:
@@ -131,7 +131,7 @@ def click_first_found_template(instance_index, templates, roi=None, delay=CLICK_
 
 def click_on_template(
     template_name,
-    instance_index,
+    session,
     roi=None,
     delay=CLICK_DELAY,
     gray=False,
@@ -148,7 +148,7 @@ def click_on_template(
 
     Args:
         template_name (str): Template name in TEMPLATE_PATHS.
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         roi (tuple, str or None, optional): Region of interest as an (x, y, w, h)
             tuple, or an ROI name in the ROI dict (resolved via get_roi, fails
             when missing). When omitted the template is searched on the full
@@ -173,7 +173,7 @@ def click_on_template(
 
     owned_screenshot = screenshot_path is None
     if screenshot_path is None:
-        screenshot_path = take_screenshot(instance_index)
+        screenshot_path = take_screenshot(session)
     if not screenshot_path:
         log_message("Could not take a screenshot to search the templates.", level="error")
         return False
@@ -183,7 +183,7 @@ def click_on_template(
         if center is None:
             return False
         for _ in range(clicks):
-            click_on_coordinates(center[0], center[1], instance_index, delay=delay)
+            click_on_coordinates(center[0], center[1], session, delay=delay)
         if clicks > 1:
             log_message(f"Template '{template_name}' found; clicked it {clicks} times.", level="success")
         else:
@@ -194,7 +194,7 @@ def click_on_template(
             delete_temp_screenshot(screenshot_path)
 
 
-def click_on_text(text, instance_index, roi=None, delay=CLICK_DELAY, screenshot_path=None, last=False):
+def click_on_text(text, session, roi=None, delay=CLICK_DELAY, screenshot_path=None, last=False):
     """Takes a screenshot and clicks the center of the given text if found.
 
     Text-based counterpart of :func:`click_on_template` for menus whose
@@ -202,7 +202,7 @@ def click_on_text(text, instance_index, roi=None, delay=CLICK_DELAY, screenshot_
 
     Args:
         text (str): Text to search for and click, e.g. 'Tundra Trek'.
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         roi (tuple, str or None, optional): Region of interest as an (x, y, w, h)
             tuple, or an ROI name in the ROI dict (resolved via get_roi, fails
             when missing). When omitted the text is searched on the full screen.
@@ -223,7 +223,7 @@ def click_on_text(text, instance_index, roi=None, delay=CLICK_DELAY, screenshot_
 
     owned_screenshot = screenshot_path is None
     if screenshot_path is None:
-        screenshot_path = take_screenshot(instance_index)
+        screenshot_path = take_screenshot(session)
     if not screenshot_path:
         log_message(f"Could not get a screenshot to click on '{text}'.", level="error")
         return False
@@ -233,7 +233,7 @@ def click_on_text(text, instance_index, roi=None, delay=CLICK_DELAY, screenshot_
             screenshot_path,
             text,
             roi=resolved_roi,
-            instance_index=instance_index,
+            session=session,
             debug_label=f"click_text_{text}",
             last=last,
         )
@@ -241,7 +241,7 @@ def click_on_text(text, instance_index, roi=None, delay=CLICK_DELAY, screenshot_
             return False
 
         cx, cy = center
-        click_on_coordinates(cx, cy, instance_index, delay=delay)
+        click_on_coordinates(cx, cy, session, delay=delay)
         log_message(f"Text '{text}' found, clicking at ({cx}, {cy}).", level="success")
         return True
     finally:

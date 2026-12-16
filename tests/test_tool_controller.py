@@ -6,10 +6,12 @@ import unittest
 from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
-from wosutil.emulator.emulator_manager import AdbCommandError, get_active_backend, set_active_backend
+from wosutil.emulator.emulator_manager import AdbCommandError
+from wosutil.runtime import AutomationRuntime
 from wosutil.stop import stop_signal
 from wosutil.tool.tasks.task_model import TaskResult, TaskSpec, TaskState
 from wosutil.tool.tool_instances_controller import InstanceRuntime, InstanceState, MultiInstanceToolController, pick_scheduled_task
+from wosutil.tool.utc_time import get_cached_utc_time, set_cached_utc_time
 
 
 def _spec(task_id, name, priority=1, reschedule_seconds=60, function=None, run_after=None):
@@ -18,7 +20,7 @@ def _spec(task_id, name, priority=1, reschedule_seconds=60, function=None, run_a
         id=task_id,
         name=name,
         description="",
-        function=function or (lambda instance_index: TaskResult(True)),
+        function=function or (lambda session: TaskResult(True)),
         priority=priority,
         reschedule_seconds=reschedule_seconds,
         category="test",
@@ -78,9 +80,8 @@ class ControllerTestCase(unittest.TestCase):
         stop_signal.clear()
 
     def tearDown(self):
-        """Do not leak the stop signal or the active backend into other tests."""
+        """Do not leak the stop signal into other tests."""
         stop_signal.clear()
-        set_active_backend(None)
 
     def _make_controller(self, backend=None, dialogs=None):
         """Build a controller with mock dependencies and a log capture."""
@@ -88,7 +89,7 @@ class ControllerTestCase(unittest.TestCase):
         return MultiInstanceToolController(
             log_message=lambda msg, level="info": self.logs.append((msg, level)),
             task_definitions=dict(TASK_DEFINITIONS),
-            backend=backend or FakeBackend(),
+            runtime=AutomationRuntime(backend or FakeBackend()),
             profiles={"All": ["a", "b"], "All2": ["a", "c"]},
             dialog_queue=dialogs,
         )
@@ -114,15 +115,29 @@ class TestStartToolAbort(ControllerTestCase):
         self.assertFalse(controller.tool_running)
         self.assertTrue(any("ADB access is blocked" in msg for msg, _level in self.logs))
 
-    def test_controller_owns_the_active_backend(self):
-        """Creating or replacing the backend updates the ADB target too."""
+    def test_controller_owns_the_runtime_backend(self):
+        """Replacing the backend updates the runtime used by the workers."""
         first = FakeBackend()
         controller = self._make_controller(first)
-        self.assertIs(get_active_backend(), first)
+        self.assertIs(controller.runtime.backend, first)
 
         second = FakeBackend()
         controller.set_backend(second)
-        self.assertIs(get_active_backend(), second)
+        self.assertIs(controller.runtime.backend, second)
+
+    def test_set_backend_clears_per_instance_session_state(self):
+        """Switching emulators drops sessions and their cached clock state."""
+        controller = self._make_controller()
+        runtime = self._add_instance(controller)
+        session = controller._session_for(0)
+        set_cached_utc_time(session, (8, 10, 11, 12, 26))
+
+        second = FakeBackend()
+        controller.set_backend(second)
+
+        self.assertIsNone(get_cached_utc_time(session))
+        self.assertIsNone(runtime.session)
+        self.assertIs(controller.runtime.backend, second)
 
     def test_start_tool_runs_when_adb_ok(self):
         """start_tool runs normally when the backend has no warnings."""
@@ -257,7 +272,7 @@ class TestLaunchFailures(ControllerTestCase):
             patch("wosutil.tool.tool_instances_controller.force_restart_emulator", return_value=False) as mock_restart,
         ):
             controller._run_instance(0)
-        mock_restart.assert_called_once_with(0, backend)
+        mock_restart.assert_called_once_with(runtime.session)
         self.assertEqual(runtime.launch_attempts, 1)
         self.assertEqual(backend.stop_calls, 1)
 
@@ -359,7 +374,7 @@ class TestInstanceWorker(ControllerTestCase):
             patch("wosutil.tool.tool_instances_controller.force_restart_emulator", return_value=False) as mock_restart,
         ):
             controller._run_instance(0)
-        mock_restart.assert_called_once_with(0, backend)
+        mock_restart.assert_called_once_with(runtime.session)
         self.assertEqual(runtime.launch_attempts, 1)
         self.assertEqual(backend.stop_calls, 1)
 
@@ -660,7 +675,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
         controller = self._make_controller()
         controller._task_schedule = {}
 
-        def fake_task(instance_index):
+        def fake_task(session):
             stop_signal.set()
             return TaskResult(True, 500)
 
@@ -677,7 +692,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
         controller = self._make_controller()
         controller._task_schedule = {}
 
-        def fake_task(instance_index):
+        def fake_task(session):
             stop_signal.set()
             return TaskResult(False)
 
@@ -694,7 +709,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
         controller = self._make_controller()
         controller._task_schedule = None
 
-        def fake_task(instance_index):
+        def fake_task(session):
             stop_signal.set()
             return TaskResult(True, 500)
 
@@ -708,7 +723,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
         controller = self._make_controller()
         controller._task_schedule = None
 
-        def fake_task(instance_index):
+        def fake_task(session):
             stop_signal.set()
             return TaskResult(True)
 
