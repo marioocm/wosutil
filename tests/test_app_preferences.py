@@ -1,13 +1,29 @@
 """Tests for the preference validation shared by every view."""
 
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from wosutil.app.preferences import apply_preferences
+from wosutil.tool.tasks.task_model import TaskResult, TaskSpec
+
+
+def _spec(task_id, name, priority):
+    """Build a minimal task spec for preference tests."""
+    return TaskSpec(
+        id=task_id,
+        name=name,
+        description="",
+        function=lambda instance_index: TaskResult(True),
+        priority=priority,
+        reschedule_seconds=60,
+        category="test",
+    )
+
 
 TASKS = {
-    "a": {"id": "a", "name": "Task A", "priority": 2},
-    "b": {"id": "b", "name": "Task B", "priority": 1},
+    "a": _spec("a", "Task A", 2),
+    "b": _spec("b", "Task B", 1),
 }
 
 
@@ -28,7 +44,7 @@ class ApplyPreferencesTests(unittest.TestCase):
             patch("wosutil.app.preferences.load_preferences", return_value=stored),
             patch("wosutil.app.preferences.save_preferences", side_effect=fake_save),
         ):
-            result = apply_preferences(values, {key: dict(value) for key, value in TASKS.items()}, lambda message, level="info": logs.append((message, level)))
+            result = apply_preferences(values, {key: replace(value) for key, value in TASKS.items()}, lambda message, level="info": logs.append((message, level)))
         return result, captured, logs
 
     def test_marches_stay_unassigned_until_set(self):
@@ -51,7 +67,7 @@ class ApplyPreferencesTests(unittest.TestCase):
 
     def test_task_order_updates_the_definitions(self):
         """Saving the order rewrites both the definitions and the preferences."""
-        tasks = {key: dict(value) for key, value in TASKS.items()}
+        tasks = {key: replace(value) for key, value in TASKS.items()}
         captured = {}
         with (
             patch("wosutil.app.preferences.load_preferences", return_value={}),
@@ -59,8 +75,8 @@ class ApplyPreferencesTests(unittest.TestCase):
         ):
             result = apply_preferences({"task_order": ["b", "a"]}, tasks, lambda *_: None)
         self.assertTrue(result.ok)
-        self.assertEqual(tasks["b"]["priority"], 1)
-        self.assertEqual(tasks["a"]["priority"], 2)
+        self.assertEqual(tasks["b"].priority, 1)
+        self.assertEqual(tasks["a"].priority, 2)
         self.assertEqual(captured["task_priorities"], {"b": 1, "a": 2})
 
     def test_emulator_paths_omitted_from_the_payload_are_preserved(self):
@@ -89,12 +105,12 @@ class ApplyPreferencesTests(unittest.TestCase):
 
     def test_failed_save_restores_task_priorities(self):
         """Task priorities stay unchanged when persisting preferences fails."""
-        tasks = {key: dict(value) for key, value in TASKS.items()}
+        tasks = {key: replace(value) for key, value in TASKS.items()}
         with (
             patch("wosutil.app.preferences.load_preferences", return_value={}),
             patch("wosutil.app.preferences.save_preferences", return_value=False),
         ):
             result = apply_preferences({"task_order": ["a", "b"]}, tasks, lambda *_: None)
         self.assertFalse(result.ok)
-        self.assertEqual(tasks["a"]["priority"], 2)
-        self.assertEqual(tasks["b"]["priority"], 1)
+        self.assertEqual(tasks["a"].priority, 2)
+        self.assertEqual(tasks["b"].priority, 1)

@@ -269,8 +269,8 @@ class TestTaskDefinitionsPriorities(unittest.TestCase):
 
         with patch("wosutil.preferences.PREFERENCES_FILE", self.prefs_file):
             task_defs = get_task_definitions()
-        self.assertEqual(task_defs["claim_triumph"]["priority"], 1)
-        self.assertEqual(task_defs["claim_idle"]["priority"], 15)
+        self.assertEqual(task_defs["claim_triumph"].priority, 1)
+        self.assertEqual(task_defs["claim_idle"].priority, 15)
 
     def test_defaults_when_no_preferences(self):
         """Default priorities remain when no preferences exist."""
@@ -278,8 +278,8 @@ class TestTaskDefinitionsPriorities(unittest.TestCase):
 
         with patch("wosutil.preferences.PREFERENCES_FILE", self.prefs_file):
             task_defs = get_task_definitions()
-        self.assertEqual(task_defs["claim_idle"]["priority"], 4)
-        self.assertEqual(task_defs["claim_triumph"]["priority"], 17)
+        self.assertEqual(task_defs["claim_idle"].priority, 4)
+        self.assertEqual(task_defs["claim_triumph"].priority, 17)
 
     def test_stale_priority_ids_ignored(self):
         """Priorities for unknown task IDs are ignored."""
@@ -287,7 +287,7 @@ class TestTaskDefinitionsPriorities(unittest.TestCase):
 
         with patch("wosutil.preferences.PREFERENCES_FILE", self.prefs_file):
             task_defs = get_task_definitions()
-        self.assertEqual(task_defs["claim_idle"]["priority"], 4)
+        self.assertEqual(task_defs["claim_idle"].priority, 4)
 
 
 if __name__ == "__main__":

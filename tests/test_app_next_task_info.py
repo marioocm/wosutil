@@ -3,6 +3,7 @@
 import unittest
 
 from wosutil.app.presentation import get_next_task_info
+from wosutil.tool.tasks.task_model import TaskResult, TaskSpec, TaskState
 
 
 class _FakeState:
@@ -20,8 +21,17 @@ class TestGetNextTaskInfo(unittest.TestCase):
     """
 
     def _task(self, task_id, name, priority, next_run_time):
-        """Build a running task state dict."""
-        return {"id": task_id, "name": name, "priority": priority, "next_run_time": next_run_time}
+        """Build a running task state."""
+        spec = TaskSpec(
+            id=task_id,
+            name=name,
+            description="",
+            function=lambda instance_index: TaskResult(True),
+            priority=priority,
+            reschedule_seconds=60,
+            category="test",
+        )
+        return TaskState(spec=spec, next_run_time=next_run_time, reschedule_seconds=60)
 
     def test_empty_state_returns_nothing(self):
         """No tasks means no next task."""

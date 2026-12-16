@@ -8,6 +8,21 @@ from wosutil.app.presentation import (
     format_time_remaining,
     get_all_tasks_info,
 )
+from wosutil.tool.tasks.task_model import TaskResult, TaskSpec, TaskState
+
+
+def _task_state(task_id, name, next_run_time, priority=99):
+    """Build a running task state."""
+    spec = TaskSpec(
+        id=task_id,
+        name=name,
+        description="",
+        function=lambda instance_index: TaskResult(True),
+        priority=priority,
+        reschedule_seconds=60,
+        category="test",
+    )
+    return TaskState(spec=spec, next_run_time=next_run_time, reschedule_seconds=60)
 
 
 class _FakeState:
@@ -39,8 +54,8 @@ class TestGetAllTasksInfo(unittest.TestCase):
     """Test cases for the per-task remaining time helper."""
 
     def _task(self, task_id, name, next_run_time, priority=99):
-        """Build a running task state dict."""
-        return {"id": task_id, "name": name, "priority": priority, "next_run_time": next_run_time}
+        """Build a running task state."""
+        return _task_state(task_id, name, next_run_time, priority=priority)
 
     def test_no_or_empty_state_returns_empty(self):
         """A missing or empty state yields no tasks."""
@@ -113,20 +128,20 @@ class TestFormatTaskTooltip(unittest.TestCase):
 
     def test_each_task_is_one_line(self):
         """Each task occupies a numbered line with its countdown."""
-        pm = _FakeState([{"name": "Claim supplies", "next_run_time": 1500}])
+        pm = _FakeState([_task_state("a", "Claim supplies", 1500)])
         self.assertEqual(format_task_tooltip(pm, 1000), "1. Claim supplies: 00:08:20")
 
     def test_due_tasks_are_marked_ready(self):
         """A due task is shown as ready instead of a zero countdown."""
-        pm = _FakeState([{"name": "Due task", "next_run_time": 900}])
+        pm = _FakeState([_task_state("a", "Due task", 900)])
         self.assertEqual(format_task_tooltip(pm, 1000), "1. Due task: ready")
 
     def test_multi_line_priority_order(self):
         """The order shown follows the worker, not the timer reading."""
         pm = _FakeState(
             [
-                {"name": "Low priority", "priority": 50, "next_run_time": 1000},
-                {"name": "High priority", "priority": 1, "next_run_time": 1002},
+                _task_state("a", "Low priority", 1000, priority=50),
+                _task_state("b", "High priority", 1002, priority=1),
             ]
         )
         self.assertEqual(format_task_tooltip(pm, 1000), "1. High priority: 00:00:02\n2. Low priority: ready")
@@ -143,7 +158,7 @@ class TestFormatInstanceStatus(unittest.TestCase):
 
     def test_active_opening_shows_the_first_task(self):
         """The opening phase previews the first task."""
-        state = _FakeState([{"name": "Claim supplies", "next_run_time": 1100}], opening=True)
+        state = _FakeState([_task_state("a", "Claim supplies", 1100)], opening=True)
         self.assertEqual(self._status(state, active=True), "Opening... First task: Claim supplies")
 
     def test_active_current_task_is_shown(self):
@@ -153,7 +168,7 @@ class TestFormatInstanceStatus(unittest.TestCase):
 
     def test_active_next_task_shows_the_countdown(self):
         """A future task of an active instance shows its countdown."""
-        state = _FakeState([{"name": "Claim supplies", "next_run_time": 1100}])
+        state = _FakeState([_task_state("a", "Claim supplies", 1100)])
         self.assertEqual(self._status(state, active=True), "Next: Claim supplies in 00:01:40")
 
     def test_active_without_tasks(self):
@@ -162,8 +177,8 @@ class TestFormatInstanceStatus(unittest.TestCase):
 
     def test_inactive_states(self):
         """The waiting, queued, paused and aborted labels keep their wording."""
-        due_task = _FakeState([{"name": "Claim supplies", "next_run_time": 900}])
-        future_task = _FakeState([{"name": "Claim supplies", "next_run_time": 1100}])
+        due_task = _FakeState([_task_state("a", "Claim supplies", 900)])
+        future_task = _FakeState([_task_state("a", "Claim supplies", 1100)])
         cases = [
             (due_task, {"aborted": True}, "Game not installed - install it and press Start"),
             (future_task, {"queue_position": 2}, "In queue (2) - Next: Claim supplies in 00:01:40"),

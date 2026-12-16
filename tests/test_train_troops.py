@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from wosutil.tool.tasks.task_automation import train_troops
 from wosutil.tool.tasks.task_helpers import _train_troop_camp
+from wosutil.tool.tasks.task_model import TaskResult
 
 DEFAULT = 6 * 60 * 60
 ROI_SPEED_UP = (306, 940, 412, 310)
@@ -113,7 +114,7 @@ class TestTrainTroopsTask(unittest.TestCase):
     def test_uses_shortest_timer_for_reschedule(self):
         """The shortest readable training timer drives the reschedule, ignoring None."""
         self.train_camp.side_effect = [720, None, 360]
-        self.assertEqual(train_troops(0), (True, 360))
+        self.assertEqual(train_troops(0), TaskResult(True, 360))
         self.go_sidemenu_city.assert_called_once_with(0)
         self.click_text.assert_called_once_with("Infantry", 0, roi="sidemenu", delay=3)
         self.assertEqual(self.train_camp.call_count, 3)
@@ -123,24 +124,24 @@ class TestTrainTroopsTask(unittest.TestCase):
 
     def test_default_reschedule_when_no_timers(self):
         """Without any readable timer the task reschedules in 6 hours."""
-        self.assertEqual(train_troops(0), (True, DEFAULT))
+        self.assertEqual(train_troops(0), TaskResult(True, DEFAULT))
 
     def test_fails_when_side_menu_not_opened(self):
         """The task fails when the City tab cannot be reached."""
         self.go_sidemenu_city.return_value = False
-        self.assertEqual(train_troops(0), (False, DEFAULT))
+        self.assertEqual(train_troops(0), TaskResult(False, DEFAULT))
         self.click_text.assert_not_called()
 
     def test_fails_when_infantry_entry_missing(self):
         """The task fails when the Infantry entry is not found in the side menu."""
         self.click_text.return_value = False
-        self.assertEqual(train_troops(0), (False, DEFAULT))
+        self.assertEqual(train_troops(0), TaskResult(False, DEFAULT))
         self.train_camp.assert_not_called()
 
     def test_fails_when_train_button_missing(self):
         """The task fails when the train troop button is not on the screen."""
         self.click_template.return_value = False
-        self.assertEqual(train_troops(0), (False, DEFAULT))
+        self.assertEqual(train_troops(0), TaskResult(False, DEFAULT))
         self.back_press.assert_called_once()
 
 

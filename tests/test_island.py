@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from wosutil.tool.tasks.task_automation import claim_island_idle
+from wosutil.tool.tasks.task_model import TaskResult
 
 ROI_SIDEMENU = (0, 173, 484, 759)
 ROI_ESSENCE = (0, 63, 633, 1041)
@@ -51,21 +52,21 @@ class TestClaimIslandIdle(unittest.TestCase):
         """Found life essences are clicked and the task ends on the world map."""
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.find_templates.return_value = [(100, 200, 30, 20)]
-        self.assertTrue(claim_island_idle(0))
+        self.assertEqual(claim_island_idle(0), TaskResult(True))
         self.click_coords.assert_any_call(100 + 15, 200 + 10, 0, delay=1.0)
         self.go_cityworld.assert_called_once_with(0)
 
     def test_returns_false_when_island_not_reached(self):
         """The task fails when the island cannot be reached."""
         self.go_island.return_value = False
-        self.assertFalse(claim_island_idle(0))
+        self.assertEqual(claim_island_idle(0), TaskResult(False))
         self.take_screenshot.assert_not_called()
 
     def test_returns_false_when_no_essence(self):
         """The task fails and returns to the world map when no life essence is found."""
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.find_templates.return_value = []
-        self.assertFalse(claim_island_idle(0))
+        self.assertEqual(claim_island_idle(0), TaskResult(False))
         self.go_cityworld.assert_called_once_with(0)
 
 

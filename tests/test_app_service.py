@@ -6,8 +6,28 @@ from unittest.mock import patch
 from wosutil.app.service import WosUtilService
 from wosutil.emulator.emulator_manager import set_active_backend
 from wosutil.stop import stop_signal
+from wosutil.tool.tasks.task_model import TaskResult, TaskSpec
 
-TASKS = {"a": {"id": "a", "name": "Task A", "priority": 1, "description": ""}}
+TASKS = {
+    "a": TaskSpec(
+        id="a",
+        name="Task A",
+        description="",
+        function=lambda instance_index: TaskResult(True),
+        priority=1,
+        reschedule_seconds=60,
+        category="test",
+    ),
+    "b": TaskSpec(
+        id="b",
+        name="Task B",
+        description="",
+        function=lambda instance_index: TaskResult(True),
+        priority=0,
+        reschedule_seconds=60,
+        category="test",
+    ),
+}
 
 
 class FakeBackend:
@@ -82,7 +102,7 @@ class ServiceTestCase(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.service = WosUtilService(
             profile_manager=FakeProfileManager(),
-            task_definitions={key: dict(value) for key, value in TASKS.items()},
+            task_definitions=dict(TASKS),
             backend=backend or FakeBackend(),
             emulator="mumu",
             log_message=lambda message, level="info": None,
@@ -96,6 +116,17 @@ class ServiceTestCase(unittest.TestCase):
         self.assertEqual(snapshot["instances"][0]["profile"], "All")
         self.assertTrue(snapshot["instances"][0]["checked"])
         self.assertFalse(snapshot["tool_running"])
+
+    def test_task_catalog_keeps_the_json_shape_in_priority_order(self):
+        """The UI receives the same task catalog fields sorted by priority."""
+        service = self._make_service()
+        self.assertEqual(
+            service.task_catalog(),
+            [
+                {"id": "b", "name": "Task B", "description": "", "priority": 0},
+                {"id": "a", "name": "Task A", "description": "", "priority": 1},
+            ],
+        )
 
     def test_snapshot_hides_emulators_from_other_platforms(self):
         """Windows must not offer Waydroid, and Linux must not offer Windows emulators."""
