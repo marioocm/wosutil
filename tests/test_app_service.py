@@ -3,63 +3,15 @@
 import unittest
 from unittest.mock import patch
 
+from tests.helpers import FakeBackend, make_spec, start_patches
 from wosutil.app.service import WosUtilService
 from wosutil.runtime import AutomationRuntime
 from wosutil.stop import stop_signal
-from wosutil.tool.tasks.task_model import TaskResult, TaskSpec
 
 TASKS = {
-    "a": TaskSpec(
-        id="a",
-        name="Task A",
-        description="",
-        function=lambda session: TaskResult(True),
-        priority=1,
-        reschedule_seconds=60,
-        category="test",
-    ),
-    "b": TaskSpec(
-        id="b",
-        name="Task B",
-        description="",
-        function=lambda session: TaskResult(True),
-        priority=0,
-        reschedule_seconds=60,
-        category="test",
-    ),
+    "a": make_spec("a", "Task A", priority=1),
+    "b": make_spec("b", "Task B", priority=0),
 }
-
-
-class FakeBackend:
-    """Minimal emulator backend stub."""
-
-    def __init__(self, warnings=None):
-        """Initialize the stub."""
-        self.warnings = list(warnings or [])
-        self.started = 0
-        self.adb_checks = 0
-
-    def check_adb_access(self):
-        """Return the configured ADB warnings."""
-        self.adb_checks += 1
-        return list(self.warnings)
-
-    def get_instances(self):
-        """Return one fake instance."""
-        return [{"index": 0, "name": "MuMu-0"}]
-
-    def start_instance(self, index):
-        """Record a start."""
-        self.started += 1
-        return True
-
-    def stop_instance(self, index):
-        """Record a stop."""
-        return True
-
-    def get_serial(self, index):
-        """Return a stable serial."""
-        return f"serial-{index}"
 
 
 class FakeProfileManager:
@@ -91,14 +43,12 @@ class ServiceTestCase(unittest.TestCase):
     def _make_service(self, backend=None, cached_instances=None):
         """Build a service with persisted selection and one cached instance."""
         instances = [{"index": 0, "name": "MuMu-0"}] if cached_instances is None else cached_instances
-        for target, value in (
-            ("wosutil.app.service.load_instance_selection", {"0": {"checked": True, "profile": "All"}, "max_emulators": 3}),
-            ("wosutil.app.service.load_instance_cache", instances),
-            ("wosutil.app.service.detect_installed_emulators", ["mumu"]),
-        ):
-            patcher = patch(target, return_value=value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        start_patches(
+            self,
+            patch("wosutil.app.service.load_instance_selection", return_value={"0": {"checked": True, "profile": "All"}, "max_emulators": 3}),
+            patch("wosutil.app.service.load_instance_cache", return_value=instances),
+            patch("wosutil.app.service.detect_installed_emulators", return_value=["mumu"]),
+        )
         self.service = WosUtilService(
             profile_manager=FakeProfileManager(),
             task_definitions=dict(TASKS),
@@ -189,3 +139,29 @@ class ServiceTestCase(unittest.TestCase):
             result = service.set_emulator("ldplayer")
         self.assertFalse(result.ok)
         create_backend.assert_not_called()
+
+    def test_set_emulator_switches_runtime_backend_and_refreshes_instances(self):
+        """Switching emulator updates the controller runtime and reloads instances from the new backend."""
+        service = self._make_service()
+        new_backend = FakeBackend(instances=[{"index": 0, "name": "LD-0"}])
+        paths = {"ldplayer": {"base_path": "F:/LDPlayer"}}
+        with (
+            patch("wosutil.app.service.create_backend", return_value=new_backend) as create_backend,
+            patch("wosutil.app.service.save_emulator") as save_emulator,
+            patch("wosutil.app.service.save_instance_cache") as save_cache,
+            patch("wosutil.app.service.get_emulator_paths", return_value=paths),
+            patch("wosutil.app.service.detect_installed_emulators", return_value=["ldplayer"]),
+            patch("wosutil.app.service.platform_emulator_codes", return_value=("ldplayer",)),
+        ):
+            result = service.set_emulator("ldplayer")
+            snapshot = service.snapshot()
+
+        self.assertTrue(result.ok)
+        self.assertIs(service._controller.runtime.backend, new_backend)
+        save_emulator.assert_called_once_with("ldplayer")
+        self.assertEqual(create_backend.call_args.args[0], "ldplayer")
+        self.assertEqual(create_backend.call_args.kwargs["emulator_paths"], paths)
+        save_cache.assert_called_once_with(new_backend.instances)
+        self.assertEqual(snapshot["emulator"], "ldplayer")
+        self.assertEqual([row["name"] for row in snapshot["instances"]], ["LD-0"])
+        self.assertEqual([option["code"] for option in snapshot["emulator_options"]], ["ldplayer"])

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from wosutil.tool.tasks.task_model import TaskResult, TaskSpec, TaskState
+from tests.helpers import make_spec, make_task_state
 from wosutil.tool.tasks.task_schedule import (
     build_task_state,
     load_saved_tasks,
@@ -18,20 +18,12 @@ from wosutil.tool.tasks.task_schedule import (
 
 def _spec(task_id, reschedule_seconds=3600, priority=5):
     """Build a minimal task spec."""
-    return TaskSpec(
-        id=task_id,
-        name=task_id,
-        description="",
-        function=lambda session: TaskResult(True),
-        priority=priority,
-        reschedule_seconds=reschedule_seconds,
-        category="test",
-    )
+    return make_spec(task_id, priority=priority, reschedule_seconds=reschedule_seconds)
 
 
 def _state(task_id, next_run_time=100.0, reschedule_seconds=3600):
     """Build a running task state."""
-    return TaskState(spec=_spec(task_id), next_run_time=next_run_time, reschedule_seconds=reschedule_seconds)
+    return make_task_state(_spec(task_id), next_run_time=next_run_time, reschedule_seconds=reschedule_seconds)
 
 
 class TestLoadSavedTasks(unittest.TestCase):

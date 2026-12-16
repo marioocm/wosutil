@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from tests.helpers import FakeBackend
 from wosutil.emulator import backends
 from wosutil.runtime import AutomationRuntime
 
@@ -249,19 +250,13 @@ def ldplayer_config_dir_helper(files):
 class TestLDPlayerHelpers(unittest.TestCase):
     """Tests for LDPlayer instance config parsing."""
 
-    def test_parse_missing_config_returns_empty(self):
-        """Parsing a missing file returns an empty dict."""
-        self.assertEqual(backends.parse_ldplayer_config("nonexistent_file.config"), {})
-
-    def test_parse_invalid_config_returns_empty(self):
-        """Parsing a malformed JSON file returns an empty dict."""
-        path = tempfile_helper("{not valid json")
-        self.assertEqual(backends.parse_ldplayer_config(path), {})
-
-    def test_parse_non_object_config_returns_empty(self):
-        """A valid JSON list is not a usable LDPlayer configuration."""
-        path = tempfile_helper("[1, 2, 3]")
-        self.assertEqual(backends.parse_ldplayer_config(path), {})
+    def test_unusable_configs_return_empty(self):
+        """Missing, malformed or non-object configs parse to an empty dict."""
+        cases = [("nonexistent_file.config", None), ("invalid", "{not valid json"), ("list", "[1, 2, 3]")]
+        for label, content in cases:
+            with self.subTest(case=label):
+                path = "nonexistent_file.config" if content is None else tempfile_helper(content)
+                self.assertEqual(backends.parse_ldplayer_config(path), {})
 
     def test_list_instances_from_config_dir(self):
         """Instances are parsed from leidianN.config files, sorted by index."""
@@ -325,45 +320,21 @@ class TestLDPlayerBackend(unittest.TestCase):
 class TestBackendFactory(unittest.TestCase):
     """Tests for emulator detection and the backend factory."""
 
-    def test_detect_installed_none(self):
-        """Nothing installed yields an empty list."""
-        with patch.object(backends.os.path, "exists", return_value=False):
-            self.assertEqual(backends.detect_installed_emulators(), [])
-
-    def test_detect_installed_mumu_only(self):
-        """Only MuMu is detected when only its main executable exists."""
-
-        def exists(path):
-            return path == os.path.normpath(os.path.join(backends.MUMU_BASE_PATH, "MuMuNxMain.exe"))
-
-        with patch.object(backends.os.path, "exists", side_effect=exists):
-            self.assertEqual(backends.detect_installed_emulators(), [backends.EMULATOR_MUMU])
-
-    def test_detect_installed_all(self):
-        """All four emulators are listed when all paths exist."""
-        with patch.object(backends.os.path, "exists", side_effect=lambda path: True):
-            self.assertEqual(
-                backends.detect_installed_emulators(),
-                [backends.EMULATOR_MUMU, backends.EMULATOR_BLUESTACKS, backends.EMULATOR_LDPLAYER, backends.EMULATOR_WAYDROID],
-            )
-
-    def test_detect_installed_waydroid_only(self):
-        """Waydroid is detected from its default instance configuration."""
-
-        def exists(path):
-            return path == os.path.join(backends.WAYDROID_BASE_DIR, "waydroid", "waydroid.cfg")
-
-        with patch.object(backends.os.path, "exists", side_effect=exists):
-            self.assertEqual(backends.detect_installed_emulators(), [backends.EMULATOR_WAYDROID])
-
-    def test_detect_installed_ldplayer_only(self):
-        """Only LDPlayer is detected when only its console exists."""
-
-        def exists(path):
-            return path == backends.LDPLAYER_CONSOLE_PATH
-
-        with patch.object(backends.os.path, "exists", side_effect=exists):
-            self.assertEqual(backends.detect_installed_emulators(), [backends.EMULATOR_LDPLAYER])
+    def test_detect_installed_emulators(self):
+        """Detection lists only the emulators whose configured paths exist."""
+        mumu_path = os.path.normpath(os.path.join(backends.MUMU_BASE_PATH, "MuMuNxMain.exe"))
+        waydroid_path = os.path.join(backends.WAYDROID_BASE_DIR, "waydroid", "waydroid.cfg")
+        all_codes = [backends.EMULATOR_MUMU, backends.EMULATOR_BLUESTACKS, backends.EMULATOR_LDPLAYER, backends.EMULATOR_WAYDROID]
+        cases = [
+            ("none", set(), []),
+            ("mumu", {mumu_path}, [backends.EMULATOR_MUMU]),
+            ("waydroid", {waydroid_path}, [backends.EMULATOR_WAYDROID]),
+            ("ldplayer", {backends.LDPLAYER_CONSOLE_PATH}, [backends.EMULATOR_LDPLAYER]),
+            ("all", None, all_codes),
+        ]
+        for label, existing, expected in cases:
+            with self.subTest(installed=label), patch.object(backends.os.path, "exists", side_effect=(lambda path: True) if existing is None else (lambda path, existing=existing: path in existing)):
+                self.assertEqual(backends.detect_installed_emulators(), expected)
 
     def test_detect_installed_uses_custom_paths(self):
         """Detection checks the configured executable and config locations."""
@@ -383,17 +354,17 @@ class TestBackendFactory(unittest.TestCase):
                 [backends.EMULATOR_MUMU, backends.EMULATOR_BLUESTACKS, backends.EMULATOR_LDPLAYER],
             )
 
-    def test_create_bluestacks(self):
-        """Alternatively named backends are honored."""
-        self.assertIsInstance(backends.create_backend(backends.EMULATOR_BLUESTACKS), backends.BlueStacksBackend)
-
-    def test_create_ldplayer(self):
-        """The LDPlayer backend is created by name."""
-        self.assertIsInstance(backends.create_backend(backends.EMULATOR_LDPLAYER), backends.LDPlayerBackend)
-
-    def test_create_mumu_default(self):
-        """create_backend defaults to the MuMu backend."""
-        self.assertIsInstance(backends.create_backend(), backends.MuMuBackend)
+    def test_create_backend_by_code_or_default(self):
+        """Known backend codes and the default create the matching backend."""
+        cases = [
+            (backends.EMULATOR_BLUESTACKS, backends.BlueStacksBackend),
+            (backends.EMULATOR_LDPLAYER, backends.LDPlayerBackend),
+            (None, backends.MuMuBackend),
+        ]
+        for code, expected_type in cases:
+            with self.subTest(code=code):
+                backend = backends.create_backend() if code is None else backends.create_backend(code)
+                self.assertIsInstance(backend, expected_type)
 
     def test_create_backend_uses_custom_paths(self):
         """Each backend receives the paths selected in Preferences."""
@@ -478,7 +449,7 @@ class TestAutomationRuntimeBackend(unittest.TestCase):
 
     def test_registered_backend_is_returned(self):
         """The runtime returns the backend it was created with."""
-        fake = object()
+        fake = FakeBackend()
         runtime = AutomationRuntime(fake)
         self.assertIs(runtime.backend, fake)
 
@@ -486,26 +457,53 @@ class TestAutomationRuntimeBackend(unittest.TestCase):
 class TestQuietWindowHandling(unittest.TestCase):
     """Emulator windows must be minimized so they never steal the focus."""
 
-    def test_mumu_start_minimizes_after_launch_and_when_running(self):
-        """The window is minimized right after launch and again on success."""
-        backend = backends.MuMuBackend(log_func=lambda *a, **k: None)
-        with (
-            patch("subprocess.Popen"),
-            patch("wosutil.emulator.backends.time.sleep"),
-            patch.object(backends.MuMuBackend, "_is_instance_running", side_effect=[False, False, True]),
-            patch.object(backends.MuMuBackend, "_instance_name", return_value="Healer"),
-            patch("wosutil.emulator.backends.minimize_process_windows") as mock_sweep,
-            patch("wosutil.emulator.backends.minimize_windows_by_title") as mock_titles,
-            patch("wosutil.emulator.backends.start_minimized_enabled", return_value=True),
-        ):
-            self.assertTrue(backend.start_instance(0))
+    def test_emulator_start_minimizes_windows_after_launch_and_when_running(self):
+        """Every backend minimizes its process windows and title right after launch and on success."""
+        cases = [
+            (
+                "mumu",
+                lambda: backends.MuMuBackend(
+                    log_func=lambda *a, **k: None,
+                    instance_base_path=vm_dir_helper(["MuMuPlayerGlobal-15.0-0"], {"MuMuPlayerGlobal-15.0-0": "Healer"}),
+                ),
+                backends.MUMU_WINDOW_PROCESS_NAMES,
+                "Healer",
+            ),
+            (
+                "bluestacks",
+                lambda: backends.BlueStacksBackend(log_func=lambda *a, **k: None, conf_path=tempfile_helper(SAMPLE_CONF)),
+                backends.BLUESTACKS_WINDOW_PROCESS_NAMES,
+                "Nougat",
+            ),
+            (
+                "ldplayer",
+                lambda: backends.LDPlayerBackend(
+                    log_func=lambda *a, **k: None,
+                    config_dir=ldplayer_config_dir_helper({"leidian0.config": LDPLAYER_INSTANCE_0}),
+                ),
+                backends.LDPLAYER_WINDOW_PROCESS_NAMES,
+                "Mario",
+            ),
+        ]
+        for name, factory, process_names, title in cases:
+            with self.subTest(emulator=name):
+                backend = factory()
+                with (
+                    patch("subprocess.Popen"),
+                    patch("wosutil.emulator.backends.time.sleep"),
+                    patch.object(backend, "_is_instance_running", side_effect=[False, False, True]),
+                    patch("wosutil.emulator.backends.minimize_process_windows") as mock_sweep,
+                    patch("wosutil.emulator.backends.minimize_windows_by_title") as mock_titles,
+                    patch("wosutil.emulator.backends.start_minimized_enabled", return_value=True),
+                ):
+                    self.assertTrue(backend.start_instance(0))
 
-        # Right after launch + while booting + through the appearance grace period.
-        self.assertEqual(mock_sweep.call_count, 4)
-        self.assertEqual(mock_sweep.call_args.args[0], backends.MUMU_WINDOW_PROCESS_NAMES)
-        # The instance display name (the window title) is matched too.
-        self.assertEqual(mock_titles.call_count, 4)
-        self.assertEqual(mock_titles.call_args.args[0], ("Healer",))
+                # Right after launch + while booting + through the appearance grace period.
+                self.assertEqual(mock_sweep.call_count, 4)
+                self.assertEqual(mock_sweep.call_args.args[0], process_names)
+                # The instance display name (the window title) is matched too.
+                self.assertEqual(mock_titles.call_count, 4)
+                self.assertEqual(mock_titles.call_args.args[0], (title,))
 
     def test_mumu_start_skips_minimizing_when_disabled(self):
         """The preference off disables every window manipulation."""
@@ -527,8 +525,7 @@ class TestQuietWindowHandling(unittest.TestCase):
         """Any emulator window left behind is minimized after a close."""
         backend = backends.MuMuBackend(log_func=lambda *a, **k: None)
         with (
-            patch.object(backends.MuMuBackend, "_matching_processes", side_effect=[[], [], [], [], [], []]),
-            patch.object(backends.MuMuBackend, "_graceful_stop", return_value=False),
+            patch.object(backends.MuMuBackend, "_matching_processes", return_value=[]),
             patch("wosutil.emulator.backends.minimize_process_windows") as mock_sweep,
             patch("wosutil.emulator.backends.start_minimized_enabled", return_value=True),
         ):
@@ -538,11 +535,10 @@ class TestQuietWindowHandling(unittest.TestCase):
     def test_mumu_stop_minimizes_windows_even_when_the_stop_fails(self):
         """The manager window is minimized even if the instance cannot be stopped."""
         backend = backends.MuMuBackend(log_func=lambda *a, **k: None)
-        proc = Mock()
         with (
-            patch("wosutil.emulator.backends.time.sleep"),
-            patch.object(backends.MuMuBackend, "_matching_processes", return_value=[proc]),
+            patch.object(backends.MuMuBackend, "_matching_processes", return_value=[Mock()]),
             patch.object(backends.MuMuBackend, "_graceful_stop", return_value=False),
+            patch.object(backends.MuMuBackend, "_terminate_matching_processes", return_value=False),
             patch("wosutil.emulator.backends.minimize_process_windows") as mock_sweep,
             patch("wosutil.emulator.backends.start_minimized_enabled", return_value=True),
         ):
@@ -553,7 +549,11 @@ class TestQuietWindowHandling(unittest.TestCase):
         """Every backend stops by terminating the instance processes fast."""
         backend = backends.BlueStacksBackend(log_func=lambda *a, **k: None, conf_path=tempfile_helper(SAMPLE_CONF))
         proc = Mock()
-        with patch.object(backend, "_matching_processes", side_effect=[[proc], [proc], []]), patch.object(backend, "_graceful_stop", return_value=False):
+        with (
+            patch.object(backend, "_matching_processes", side_effect=[[proc], [proc], []]),
+            patch.object(backend, "_graceful_stop", return_value=False),
+            patch("wosutil.emulator.backends.start_minimized_enabled", return_value=False),
+        ):
             self.assertTrue(backend.stop_instance(0))
         proc.terminate.assert_called_once()
 
@@ -631,6 +631,7 @@ class TestQuietWindowHandling(unittest.TestCase):
             patch("wosutil.emulator.backends.time.sleep"),
             patch.object(backends.MuMuBackend, "_matching_processes", side_effect=[[proc], [proc], [], [], [], []]),
             patch.object(backends.MuMuBackend, "_graceful_stop", return_value=True),
+            patch("wosutil.emulator.backends.start_minimized_enabled", return_value=False),
         ):
             self.assertTrue(backend.stop_instance(0))
         proc.terminate.assert_not_called()
@@ -639,7 +640,11 @@ class TestQuietWindowHandling(unittest.TestCase):
         """LDPlayer tries ldconsole quit before terminating dnplayer."""
         backend = backends.LDPlayerBackend(log_func=lambda *a, **k: None, config_dir=ldplayer_config_dir_helper({"leidian0.config": LDPLAYER_INSTANCE_0}))
         proc = Mock()
-        with patch("wosutil.emulator.backends.run_process_robust", return_value=Mock(returncode=1)) as mock_run, patch.object(backend, "_matching_processes", side_effect=[[proc], [proc], []]):
+        with (
+            patch("wosutil.emulator.backends.run_process_robust", return_value=Mock(returncode=1)) as mock_run,
+            patch.object(backend, "_matching_processes", side_effect=[[proc], [proc], []]),
+            patch("wosutil.emulator.backends.start_minimized_enabled", return_value=False),
+        ):
             self.assertTrue(backend.stop_instance(0))
         mock_run.assert_called_once_with([backend.console_path, "quit", "--index", "0"], timeout=15)
         proc.terminate.assert_called_once()
@@ -652,26 +657,10 @@ class TestQuietWindowHandling(unittest.TestCase):
             patch("wosutil.emulator.backends.run_process_robust", return_value=Mock(returncode=0)),
             patch("wosutil.emulator.backends.time.sleep"),
             patch.object(backend, "_matching_processes", side_effect=[[proc], [proc], []]),
+            patch("wosutil.emulator.backends.start_minimized_enabled", return_value=False),
         ):
             self.assertTrue(backend.stop_instance(0))
         proc.terminate.assert_not_called()
-
-    def test_bluestacks_start_minimizes_player_windows(self):
-        """HD-Player windows are minimized on launch and on success."""
-        backend = backends.BlueStacksBackend(log_func=lambda *a, **k: None, conf_path=tempfile_helper(SAMPLE_CONF))
-        with (
-            patch("subprocess.Popen"),
-            patch("wosutil.emulator.backends.time.sleep"),
-            patch.object(backend, "_is_instance_running", side_effect=[False, False, True]),
-            patch("wosutil.emulator.backends.minimize_process_windows") as mock_sweep,
-            patch("wosutil.emulator.backends.minimize_windows_by_title") as mock_titles,
-            patch("wosutil.emulator.backends.start_minimized_enabled", return_value=True),
-        ):
-            self.assertTrue(backend.start_instance(0))
-        self.assertEqual(mock_sweep.call_count, 4)
-        self.assertEqual(mock_sweep.call_args.args[0], backends.BLUESTACKS_WINDOW_PROCESS_NAMES)
-        self.assertEqual(mock_titles.call_count, 4)
-        self.assertEqual(mock_titles.call_args.args[0], ("Nougat",))
 
     def test_bluestacks_already_running_keeps_windows_background(self):
         """An already-running instance is minimized and watched as well."""
@@ -685,24 +674,6 @@ class TestQuietWindowHandling(unittest.TestCase):
             self.assertTrue(backend.start_instance(0))
         mock_sweep.assert_called_once()
         mock_titles.assert_called_once()
-
-    def test_ldplayer_start_minimizes_player_windows(self):
-        """Dnplayer windows are minimized on launch and on success."""
-        config_dir = ldplayer_config_dir_helper({"leidian0.config": LDPLAYER_INSTANCE_0})
-        backend = backends.LDPlayerBackend(log_func=lambda *a, **k: None, config_dir=config_dir)
-        with (
-            patch("subprocess.Popen"),
-            patch("wosutil.emulator.backends.time.sleep"),
-            patch.object(backend, "_is_instance_running", side_effect=[False, False, True]),
-            patch("wosutil.emulator.backends.minimize_process_windows") as mock_sweep,
-            patch("wosutil.emulator.backends.minimize_windows_by_title") as mock_titles,
-            patch("wosutil.emulator.backends.start_minimized_enabled", return_value=True),
-        ):
-            self.assertTrue(backend.start_instance(0))
-        self.assertEqual(mock_sweep.call_count, 4)
-        self.assertEqual(mock_sweep.call_args.args[0], backends.LDPLAYER_WINDOW_PROCESS_NAMES)
-        self.assertEqual(mock_titles.call_count, 4)
-        self.assertEqual(mock_titles.call_args.args[0], ("Mario",))
 
     def test_startupinfo_asks_for_minimized_window(self):
         """The launched processes get a SW_SHOWMINNOACTIVE STARTUPINFO."""

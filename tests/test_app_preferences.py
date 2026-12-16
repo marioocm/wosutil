@@ -4,26 +4,12 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
+from tests.helpers import make_spec
 from wosutil.app.preferences import apply_preferences
-from wosutil.tool.tasks.task_model import TaskResult, TaskSpec
-
-
-def _spec(task_id, name, priority):
-    """Build a minimal task spec for preference tests."""
-    return TaskSpec(
-        id=task_id,
-        name=name,
-        description="",
-        function=lambda session: TaskResult(True),
-        priority=priority,
-        reschedule_seconds=60,
-        category="test",
-    )
-
 
 TASKS = {
-    "a": _spec("a", "Task A", 2),
-    "b": _spec("b", "Task B", 1),
+    "a": make_spec("a", "Task A", priority=2),
+    "b": make_spec("b", "Task B", priority=1),
 }
 
 

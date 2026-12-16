@@ -3,73 +3,35 @@
 import queue
 import time
 import unittest
+from contextlib import contextmanager
 from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
+from tests.helpers import FakeBackend, make_spec, make_task_state
 from wosutil.emulator.emulator_manager import AdbCommandError
 from wosutil.runtime import AutomationRuntime
 from wosutil.stop import stop_signal
-from wosutil.tool.tasks.task_model import TaskResult, TaskSpec, TaskState
+from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tool_instances_controller import InstanceRuntime, InstanceState, MultiInstanceToolController, pick_scheduled_task
 from wosutil.tool.utc_time import get_cached_utc_time, set_cached_utc_time
 
-
-def _spec(task_id, name, priority=1, reschedule_seconds=60, function=None, run_after=None):
-    """Build a task spec for controller tests."""
-    return TaskSpec(
-        id=task_id,
-        name=name,
-        description="",
-        function=function or (lambda session: TaskResult(True)),
-        priority=priority,
-        reschedule_seconds=reschedule_seconds,
-        category="test",
-        run_after=run_after,
-    )
-
-
-def _task_state(spec, next_run_time=0.0, reschedule_seconds=None):
-    """Build a task state for the given spec."""
-    return TaskState(
-        spec=spec,
-        next_run_time=next_run_time,
-        reschedule_seconds=spec.reschedule_seconds if reschedule_seconds is None else reschedule_seconds,
-    )
-
-
-TASK_A = _spec("a", "Task A", priority=1, reschedule_seconds=1000)
-TASK_B = _spec("b", "Task B", priority=2, reschedule_seconds=2000)
-TASK_C = _spec("c", "Task C", priority=3, reschedule_seconds=3000)
+TASK_A = make_spec("a", "Task A", priority=1, reschedule_seconds=1000)
+TASK_B = make_spec("b", "Task B", priority=2, reschedule_seconds=2000)
+TASK_C = make_spec("c", "Task C", priority=3, reschedule_seconds=3000)
 TASK_DEFINITIONS = {"a": TASK_A, "b": TASK_B, "c": TASK_C}
 
 
-class FakeBackend:
-    """Minimal emulator backend stub."""
-
-    def __init__(self, warnings=None, start_result=True):
-        """Initialize the stub."""
-        self.warnings = list(warnings or [])
-        self.start_result = start_result
-        self.start_calls = 0
-        self.stop_calls = 0
-
-    def check_adb_access(self):
-        """Return the configured ADB warnings."""
-        return list(self.warnings)
-
-    def start_instance(self, index):
-        """Record a start and return the configured result."""
-        self.start_calls += 1
-        return self.start_result
-
-    def stop_instance(self, index):
-        """Record a stop."""
-        self.stop_calls += 1
-        return True
-
-    def get_serial(self, index):
-        """Return a stable serial for the stub."""
-        return f"serial-{index}"
+@contextmanager
+def _startup_patches():
+    """Stub a successful emulator/game startup up to the task loop."""
+    with (
+        patch("wosutil.tool.tool_instances_controller.verify_adb_connected", return_value=True),
+        patch("wosutil.tool.tool_instances_controller.is_wos_installed", return_value=True),
+        patch("wosutil.tool.tool_instances_controller.retry_operation", return_value=True),
+        patch("wosutil.tool.tool_instances_controller.sync_utc_time"),
+        patch("wosutil.tool.tasks.tasks.bear_trap.reconcile_bear_trap_schedule", return_value=False),
+    ):
+        yield
 
 
 class ControllerTestCase(unittest.TestCase):
@@ -96,7 +58,7 @@ class ControllerTestCase(unittest.TestCase):
 
     def _state(self, tasks=None, profile_name="All"):
         """Build an instance state with the given running tasks."""
-        return InstanceState(profile_name=profile_name, tasks=list([_task_state(TASK_A)] if tasks is None else tasks))
+        return InstanceState(profile_name=profile_name, tasks=list([make_task_state(TASK_A)] if tasks is None else tasks))
 
     def _add_instance(self, controller, index=0, tasks=None, profile_name="All"):
         """Register a selected instance in the controller."""
@@ -335,23 +297,12 @@ class TestLaunchFailures(ControllerTestCase):
 class TestInstanceWorker(ControllerTestCase):
     """The worker runs tasks and closes idle or unhealthy instances."""
 
-    def _startup_patches(self, controller, launch_result=True):
-        """Patch a successful startup up to the task loop."""
-        return (
-            patch("wosutil.tool.tool_instances_controller.verify_adb_connected", return_value=True),
-            patch("wosutil.tool.tool_instances_controller.is_wos_installed", return_value=True),
-            patch("wosutil.tool.tool_instances_controller.retry_operation", return_value=launch_result),
-            patch("wosutil.tool.tool_instances_controller.sync_utc_time"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.reconcile_bear_trap_schedule", return_value=False),
-        )
-
     def test_idle_close_stops_the_emulator_without_requeue(self):
         """A far next task closes the emulator and the scheduler keeps the slot."""
         backend = FakeBackend()
         controller = self._make_controller(backend)
-        self._add_instance(controller, tasks=[_task_state(_spec("x", "X", priority=1), next_run_time=time.time() + 1000)])
-        patches = self._startup_patches(controller)
-        with patches[0], patches[1], patches[2], patches[3], patches[4]:
+        self._add_instance(controller, tasks=[make_task_state(make_spec("x", "X", priority=1), next_run_time=time.time() + 1000)])
+        with _startup_patches():
             controller._run_instance(0)
         self.assertEqual(backend.stop_calls, 1)
         self.assertFalse(controller.is_active(0))
@@ -362,14 +313,9 @@ class TestInstanceWorker(ControllerTestCase):
         backend = FakeBackend()
         controller = self._make_controller(backend)
         controller.health_check_interval = -1
-        runtime = self._add_instance(controller, tasks=[_task_state(_spec("x", "X", priority=1), next_run_time=time.time() + 1000)])
-        patches = self._startup_patches(controller)
+        runtime = self._add_instance(controller, tasks=[make_task_state(make_spec("x", "X", priority=1), next_run_time=time.time() + 1000)])
         with (
-            patches[0],
-            patches[1],
-            patches[2],
-            patches[3],
-            patches[4],
+            _startup_patches(),
             patch("wosutil.tool.tool_instances_controller.check_emulator_health", return_value=False),
             patch("wosutil.tool.tool_instances_controller.force_restart_emulator", return_value=False) as mock_restart,
         ):
@@ -384,8 +330,7 @@ class TestInstanceWorker(ControllerTestCase):
         controller = self._make_controller(backend)
         runtime = self._add_instance(controller, tasks=[])
         controller.tool_running = True
-        patches = self._startup_patches(controller)
-        with patches[0], patches[1], patches[2], patches[3], patches[4]:
+        with _startup_patches():
             controller._run_instance(0)
         self.assertEqual(backend.stop_calls, 1)
         self.assertEqual(runtime.state.tasks, [])
@@ -403,7 +348,7 @@ class TestScheduler(ControllerTestCase):
 
     def _select(self, index, next_run_time, profile_name="All"):
         """Register a selected instance with a single scheduled task."""
-        task = _task_state(_spec("x", "X", priority=1), next_run_time=next_run_time)
+        task = make_task_state(make_spec("x", "X", priority=1), next_run_time=next_run_time)
         self._add_instance(self.controller, index=index, tasks=[task], profile_name=profile_name)
 
     def _launch(self):
@@ -499,7 +444,7 @@ class TestPickScheduledTask(unittest.TestCase):
 
     def _task(self, task_id, name, priority, next_run_time):
         """Build a running task state."""
-        return _task_state(_spec(task_id, name, priority=priority), next_run_time=next_run_time)
+        return make_task_state(make_spec(task_id, name, priority=priority), next_run_time=next_run_time)
 
     def test_empty_state_returns_nothing(self):
         """No scheduled tasks: nothing to run or wait for."""
@@ -573,16 +518,16 @@ class TestScheduleMemory(ControllerTestCase):
             patch.object(controller, "launch_due_instances"),
             patch("wosutil.tool.tool_instances_controller.get_remember_schedule", return_value=True),
             patch("wosutil.tool.tool_instances_controller.load_task_schedule", return_value=saved_schedule),
-            patch("wosutil.tool.tool_instances_controller.save_task_schedule"),
+            patch("wosutil.tool.tool_instances_controller.save_task_schedule") as mock_save,
         ):
             self.assertTrue(controller.start_tool([(0, profile_name)]))
-        return controller.instances[0].state.tasks
+        return controller.instances[0].state.tasks, mock_save
 
     def test_start_tool_restores_saved_next_run_times(self):
         """A saved future time keeps the remaining wait of the task."""
         controller = self._make_controller()
         future = time.time() + 5000
-        tasks = self._start_with_remember(controller, {"0": {"a": {"next_run_time": future, "reschedule_seconds": 400.0}}})
+        tasks, _save = self._start_with_remember(controller, {"0": {"a": {"next_run_time": future, "reschedule_seconds": 400.0}}})
         by_id = {task.spec.id: task for task in tasks}
         self.assertEqual(by_id["a"].next_run_time, future)
         self.assertEqual(by_id["a"].reschedule_seconds, 400.0)
@@ -592,7 +537,7 @@ class TestScheduleMemory(ControllerTestCase):
     def test_start_tool_keeps_overdue_times_so_task_runs_immediately(self):
         """A saved time in the past stays due and runs immediately at startup."""
         controller = self._make_controller()
-        tasks = self._start_with_remember(controller, {"0": {"a": {"next_run_time": 100.0}}})
+        tasks, _save = self._start_with_remember(controller, {"0": {"a": {"next_run_time": 100.0}}})
         by_id = {task.spec.id: task for task in tasks}
         self.assertEqual(by_id["a"].next_run_time, 100.0)
 
@@ -605,7 +550,7 @@ class TestScheduleMemory(ControllerTestCase):
                 "b": {"next_run_time": 6000.0},
             }
         }
-        tasks = self._start_with_remember(controller, saved, profile_name="All2", task_names=("a", "c"))
+        tasks, _save = self._start_with_remember(controller, saved, profile_name="All2", task_names=("a", "c"))
         by_id = {task.spec.id: task for task in tasks}
         # The shared task keeps its schedule; the new task runs at startup
         self.assertEqual(by_id["a"].next_run_time, 5000.0)
@@ -616,13 +561,7 @@ class TestScheduleMemory(ControllerTestCase):
         """Persisting keeps the schedule of tasks that are not in the current profile."""
         controller = self._make_controller()
         saved = {"0": {"a": {"next_run_time": 5000.0}, "z": {"next_run_time": 7000.0}}}
-        with (
-            patch.object(controller, "launch_due_instances"),
-            patch("wosutil.tool.tool_instances_controller.get_remember_schedule", return_value=True),
-            patch("wosutil.tool.tool_instances_controller.load_task_schedule", return_value=saved),
-            patch("wosutil.tool.tool_instances_controller.save_task_schedule") as mock_save,
-        ):
-            self.assertTrue(controller.start_tool([(0, "All")]))
+        _tasks, mock_save = self._start_with_remember(controller, saved)
         persisted = mock_save.call_args.args[0]
         # The profile only contains a and b, but z is kept for a future switch back
         self.assertIn("z", persisted["0"])
@@ -661,13 +600,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
     def _run_worker_once(self, controller, state):
         """Run the instance worker synchronously with the emulator stack stubbed."""
         controller.instances[0] = InstanceRuntime(state=state)
-        with (
-            patch("wosutil.tool.tool_instances_controller.verify_adb_connected", return_value=True),
-            patch("wosutil.tool.tool_instances_controller.is_wos_installed", return_value=True),
-            patch("wosutil.tool.tool_instances_controller.retry_operation", return_value=True),
-            patch("wosutil.tool.tool_instances_controller.sync_utc_time"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.reconcile_bear_trap_schedule", return_value=False),
-        ):
+        with _startup_patches():
             controller._run_instance(0)
 
     def test_worker_persists_rescheduled_task_after_run(self):
@@ -681,7 +614,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
 
         task_spec = replace(TASK_A, function=fake_task)
         with patch("wosutil.tool.tool_instances_controller.save_task_schedule") as mock_save:
-            self._run_worker_once(controller, self._state(tasks=[_task_state(task_spec)]))
+            self._run_worker_once(controller, self._state(tasks=[make_task_state(task_spec)]))
         mock_save.assert_called_once()
         entry = mock_save.call_args.args[0]["0"]["a"]
         self.assertAlmostEqual(entry["next_run_time"], time.time() + 500, delta=5)
@@ -698,7 +631,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
 
         task_spec = replace(TASK_A, function=fake_task)
         with patch("wosutil.tool.tool_instances_controller.save_task_schedule") as mock_save:
-            self._run_worker_once(controller, self._state(tasks=[_task_state(task_spec)]))
+            self._run_worker_once(controller, self._state(tasks=[make_task_state(task_spec)]))
         entry = mock_save.call_args.args[0]["0"]["a"]
         self.assertAlmostEqual(entry["next_run_time"], time.time() + TASK_A.reschedule_seconds, delta=5)
         self.assertEqual(entry["reschedule_seconds"], TASK_A.reschedule_seconds)
@@ -715,7 +648,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
 
         task_spec = replace(TASK_A, function=fake_task)
         with patch("wosutil.tool.tool_instances_controller.save_task_schedule") as mock_save:
-            self._run_worker_once(controller, self._state(tasks=[_task_state(task_spec)]))
+            self._run_worker_once(controller, self._state(tasks=[make_task_state(task_spec)]))
         mock_save.assert_not_called()
 
     def test_worker_makes_run_after_tasks_due_immediately(self):
@@ -728,9 +661,9 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
             return TaskResult(True)
 
         first_spec = replace(TASK_A, function=fake_task)
-        follow_spec = _spec("follow", "Follow-up", priority=2, reschedule_seconds=100, run_after="a")
-        first = _task_state(first_spec, next_run_time=0.0)
-        follow = _task_state(follow_spec, next_run_time=time.time() + 5000)
+        follow_spec = make_spec("follow", "Follow-up", priority=2, reschedule_seconds=100, run_after="a")
+        first = make_task_state(first_spec, next_run_time=0.0)
+        follow = make_task_state(follow_spec, next_run_time=time.time() + 5000)
         self._run_worker_once(controller, self._state(tasks=[first, follow]))
         self.assertLessEqual(follow.next_run_time, time.time())
 

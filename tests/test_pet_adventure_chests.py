@@ -1,15 +1,16 @@
 """Unit tests for pet adventure chest helpers."""
 
+import os
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import call
 
-from tests.helpers import make_session
+from tests.helpers import make_session, start_patches
+from wosutil.config import TEMPLATE_PATHS
 from wosutil.tool.tasks.navigation import ensure_pet_adventure_screen
 from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.pets import (
     PET_ADVENTURE_CHEST_FILLING_TEMPLATES,
     PET_ADVENTURE_CHEST_TEMPLATES,
-    PET_ADVENTURE_CHEST_THRESHOLD,
     PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS,
     PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS,
     detect_pet_adventure_chests,
@@ -21,6 +22,11 @@ from wosutil.tool.tasks.tasks.pets import (
 )
 
 SESSION = make_session(0)
+
+
+def _chest(x, y, chest_type, state):
+    """Build a chest detection dict."""
+    return {"x": x, "y": y, "w": 90, "h": 80, "type": chest_type, "state": state}
 
 
 class TestMergePetAdventureChestMatches(unittest.TestCase):
@@ -41,16 +47,8 @@ class TestMergePetAdventureChestMatches(unittest.TestCase):
 
         A chest in the ready state only matches the "_ready" template, so when
         the same physical chest also matches its start template the matches tie
-        and the start state must win.
+        and the start state must win, without a later ready match downgrading it.
         """
-        chests = {}
-        merge_pet_adventure_chest_matches(chests, [(100, 200, 90, 80)], 3, "start")
-        merge_pet_adventure_chest_matches(chests, [(102, 201, 74, 79)], 3, "ready")
-        chest = next(iter(chests.values()))
-        self.assertEqual(chest["state"], "start")
-
-    def test_start_state_not_downgraded_by_ready(self):
-        """A later ready match must not downgrade an existing start match."""
         chests = {}
         merge_pet_adventure_chest_matches(chests, [(100, 200, 90, 80)], 3, "start")
         merge_pet_adventure_chest_matches(chests, [(102, 201, 74, 79)], 3, "ready")
@@ -101,23 +99,20 @@ class TestMergePetAdventureChestMatches(unittest.TestCase):
 class TestPetAdventureChestConstants(unittest.TestCase):
     """Test cases for the chest template configuration."""
 
-    def test_main_templates_covers_all_chests_and_states(self):
-        """There must be a start and a ready template for each chest type."""
-        states = {}
-        for _name, chest_type, state in PET_ADVENTURE_CHEST_TEMPLATES:
-            states[(chest_type, state)] = True
+    def test_templates_cover_all_chests_and_exist_on_disk(self):
+        """Every chest type/state template is configured and present on disk."""
+        states = {(chest_type, state) for _name, chest_type, state in PET_ADVENTURE_CHEST_TEMPLATES}
         for chest_type in (1, 2, 3):
             self.assertIn((chest_type, "start"), states)
             self.assertIn((chest_type, "ready"), states)
-
-    def test_filling_templates_covers_all_chests(self):
-        """There must be a 'b' (filling) template for each chest type."""
-        types = {chest_type for _name, chest_type in PET_ADVENTURE_CHEST_FILLING_TEMPLATES}
-        self.assertEqual(types, {1, 2, 3})
-
-    def test_threshold_for_chests_is_0_9(self):
-        """Chest templates must match with at least 0.9 confidence."""
-        self.assertEqual(PET_ADVENTURE_CHEST_THRESHOLD, 0.9)
+        self.assertEqual({chest_type for _name, chest_type in PET_ADVENTURE_CHEST_FILLING_TEMPLATES}, {1, 2, 3})
+        template_names = [name for name, _type, _state in PET_ADVENTURE_CHEST_TEMPLATES] + [name for name, _type in PET_ADVENTURE_CHEST_FILLING_TEMPLATES]
+        for template_name in template_names:
+            with self.subTest(template=template_name):
+                path = TEMPLATE_PATHS.get(template_name)
+                self.assertIsNotNone(path)
+                assert path is not None
+                self.assertTrue(os.path.exists(path), f"missing template file: {path}")
 
 
 class TestDetectPetAdventureChests(unittest.TestCase):
@@ -125,36 +120,33 @@ class TestDetectPetAdventureChests(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.pets.take_screenshot"),
-            patch("wosutil.tool.tasks.tasks.pets.find_multiple_templates"),
-            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.take_screenshot, self.find_multiple_templates, self.time_sleep = self.mocks
+        self.take_screenshot, self.find_multiple_templates, self.time_sleep = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.pets.take_screenshot",
+            "wosutil.tool.tasks.tasks.pets.find_multiple_templates",
+            "wosutil.tool.tasks.tasks.pets.time.sleep",
+        )
         self.take_screenshot.side_effect = ["/tmp/shot1.png", "/tmp/shot2.png"]
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_merges_matches_from_both_screenshots(self):
         """Chests found in either screenshot are merged into the detection."""
-        self.find_multiple_templates.side_effect = [
-            [(100, 200, 90, 80)],  # chest3 in shot1
-            [],  # chest3_ready in shot1
-            [],  # chest2 in shot1
-            [(60, 650, 74, 79)],  # chest2_ready in shot1
-            [],  # chest1 in shot1
-            [(500, 700, 81, 78)],  # chest1_ready in shot1
-            [(102, 202, 90, 80)],  # chest3 in shot2 (same chest, vibrated)
-            [],  # ...
-            [],  # chest2 in shot2
-            [],  # chest2_ready in shot2
-            [],  # chest1 in shot2
-            [],  # chest1_ready in shot2
-        ]
+        matches = {
+            ("/tmp/shot1.png", "pet_adventure_chest3"): [(100, 200, 90, 80)],
+            ("/tmp/shot1.png", "pet_adventure_chest2_ready"): [(60, 650, 74, 79)],
+            ("/tmp/shot1.png", "pet_adventure_chest1_ready"): [(500, 700, 81, 78)],
+            ("/tmp/shot2.png", "pet_adventure_chest3"): [(102, 202, 90, 80)],
+        }
+
+        def fake_find(template_path, screenshot_path, threshold):
+            name = os.path.basename(template_path).removesuffix(".png")
+            return matches.get((screenshot_path, name), [])
+
+        self.find_multiple_templates.side_effect = fake_find
         chests = detect_pet_adventure_chests(SESSION)
         self.assertIsNotNone(chests)
-        # chest3 (start), chest2 (ready) and chest1 (ready) merged from both shots
+        detected = {(chest["type"], chest["state"]) for chest in chests}
         self.assertEqual(len(chests), 3)
+        self.assertEqual(detected, {(3, "start"), (2, "ready"), (1, "ready")})
 
     def test_uses_filling_templates_when_fewer_than_3(self):
         """The 'b' templates fill in the missing chest positions."""
@@ -190,20 +182,18 @@ class TestStartPetAdventureChest(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.pets.click_on_coordinates"),
-            patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
-            patch("wosutil.tool.tasks.tasks.pets.click_on_template"),
-            patch("wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen"),
-            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.click_on_coordinates, self.press_back, self.click_template, self.ensure, self.time_sleep = self.mocks
+        self.click_on_coordinates, self.press_back, self.click_template, self.ensure, self.time_sleep = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.pets.click_on_coordinates",
+            "wosutil.tool.tasks.tasks.pets.press_android_back_button",
+            "wosutil.tool.tasks.tasks.pets.click_on_template",
+            "wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen",
+            "wosutil.tool.tasks.tasks.pets.time.sleep",
+        )
         self.ensure.return_value = True
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_starts_chest_when_both_buttons_found(self):
-        """The chest is started by clicking chest, select pet and start buttons."""
+        """The chest is started by clicking chest and both buttons, then pressing back."""
         self.click_template.side_effect = [True, True]
         result = start_pet_adventure_chest(SESSION, 150, 250)
         self.assertTrue(result)
@@ -214,12 +204,6 @@ class TestStartPetAdventureChest(unittest.TestCase):
                 call("pet_adventure_start_button", SESSION, delay=1.5),
             ]
         )
-
-    def test_back_button_pressed_after_starting(self):
-        """An Android back press follows the start click to return to the chests."""
-        self.click_template.side_effect = [True, True]
-        result = start_pet_adventure_chest(SESSION, 150, 250)
-        self.assertTrue(result)
         self.press_back.assert_called_once()
 
     def test_false_when_not_on_pet_adventure_screen(self):
@@ -270,29 +254,33 @@ class TestStartPetAdventureChests(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.pets.detect_pet_adventure_chests"),
-            patch("wosutil.tool.tasks.tasks.pets.start_pet_adventure_chest"),
-            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
-            patch("wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.pets.go_pet_adventure", return_value=True),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.detect, self.start_chest, self.time_sleep = self.mocks[:3]
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
-
-    def _chest(self, x, y, chest_type, state):
-        """Build a chest detection dict."""
-        return {"x": x, "y": y, "w": 90, "h": 80, "type": chest_type, "state": state}
+        (
+            self.detect,
+            self.start_chest,
+            self.time_sleep,
+            self.ensure,
+            self.is_on_screen,
+            self.go_pet_adventure,
+        ) = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.pets.detect_pet_adventure_chests",
+            "wosutil.tool.tasks.tasks.pets.start_pet_adventure_chest",
+            "wosutil.tool.tasks.tasks.pets.time.sleep",
+            "wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen",
+            "wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen",
+            "wosutil.tool.tasks.tasks.pets.go_pet_adventure",
+        )
+        self.ensure.return_value = True
+        self.is_on_screen.return_value = True
+        self.go_pet_adventure.return_value = True
 
     def test_starts_all_startable_chests_prioritizing_chest3(self):
         """All startable chests are started with fresh detections between starts."""
         self.detect.side_effect = [
-            [self._chest(100, 200, 3, "start"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")],
-            [self._chest(100, 200, 3, "filling"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")],
-            [self._chest(100, 200, 3, "filling"), self._chest(300, 500, 2, "filling"), self._chest(500, 800, 1, "start")],
-            [self._chest(100, 200, 3, "filling"), self._chest(300, 500, 2, "filling"), self._chest(500, 800, 1, "filling")],
+            [_chest(100, 200, 3, "start"), _chest(300, 500, 2, "start"), _chest(500, 800, 1, "start")],
+            [_chest(100, 200, 3, "filling"), _chest(300, 500, 2, "start"), _chest(500, 800, 1, "start")],
+            [_chest(100, 200, 3, "filling"), _chest(300, 500, 2, "filling"), _chest(500, 800, 1, "start")],
+            [_chest(100, 200, 3, "filling"), _chest(300, 500, 2, "filling"), _chest(500, 800, 1, "filling")],
         ]
         self.start_chest.return_value = True
         result = start_pet_adventure_chests(SESSION)
@@ -304,10 +292,10 @@ class TestStartPetAdventureChests(unittest.TestCase):
     def test_skips_already_active_chest_without_retrying_it(self):
         """An already_active chest is skipped and not attempted again."""
         self.detect.side_effect = [
-            [self._chest(100, 200, 3, "start"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")],
-            [self._chest(100, 200, 3, "start"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")],
-            [self._chest(100, 200, 3, "start"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")],
-            [self._chest(100, 200, 3, "start"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")],
+            [_chest(100, 200, 3, "start"), _chest(300, 500, 2, "start"), _chest(500, 800, 1, "start")],
+            [_chest(100, 200, 3, "start"), _chest(300, 500, 2, "start"), _chest(500, 800, 1, "start")],
+            [_chest(100, 200, 3, "start"), _chest(300, 500, 2, "start"), _chest(500, 800, 1, "start")],
+            [_chest(100, 200, 3, "start"), _chest(300, 500, 2, "start"), _chest(500, 800, 1, "start")],
         ]
         self.start_chest.side_effect = ["already_active", True, True]
         result = start_pet_adventure_chests(SESSION)
@@ -325,11 +313,11 @@ class TestStartPetAdventureChests(unittest.TestCase):
         select pet panel. Centers within proximity must count as the same chest.
         """
         self.detect.side_effect = [
-            [self._chest(579, 792, 2, "start"), self._chest(100, 200, 1, "start"), self._chest(300, 500, 1, "start")],
-            [self._chest(580, 791, 2, "start"), self._chest(100, 200, 1, "start"), self._chest(300, 500, 1, "start")],
-            [self._chest(100, 200, 1, "start"), self._chest(300, 500, 1, "start"), self._chest(500, 800, 1, "start")],
-            [self._chest(100, 200, 1, "start"), self._chest(300, 500, 1, "start"), self._chest(500, 800, 1, "start")],
-            [self._chest(100, 200, 1, "start"), self._chest(300, 500, 1, "start"), self._chest(500, 800, 1, "start")],
+            [_chest(579, 792, 2, "start"), _chest(100, 200, 1, "start"), _chest(300, 500, 1, "start")],
+            [_chest(580, 791, 2, "start"), _chest(100, 200, 1, "start"), _chest(300, 500, 1, "start")],
+            [_chest(100, 200, 1, "start"), _chest(300, 500, 1, "start"), _chest(500, 800, 1, "start")],
+            [_chest(100, 200, 1, "start"), _chest(300, 500, 1, "start"), _chest(500, 800, 1, "start")],
+            [_chest(100, 200, 1, "start"), _chest(300, 500, 1, "start"), _chest(500, 800, 1, "start")],
         ]
         self.start_chest.return_value = True
         result = start_pet_adventure_chests(SESSION)
@@ -340,7 +328,7 @@ class TestStartPetAdventureChests(unittest.TestCase):
 
     def test_propagates_no_attempts(self):
         """The no_attempts result is returned to the caller."""
-        self.detect.side_effect = [[self._chest(100, 200, 3, "start"), self._chest(300, 500, 2, "start"), self._chest(500, 800, 1, "start")]]
+        self.detect.side_effect = [[_chest(100, 200, 3, "start"), _chest(300, 500, 2, "start"), _chest(500, 800, 1, "start")]]
         self.start_chest.return_value = "no_attempts"
         result = start_pet_adventure_chests(SESSION)
         self.assertEqual(result, "no_attempts")
@@ -357,14 +345,12 @@ class TestEnsurePetAdventureScreen(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.is_game_on_pet_adventure_screen"),
-            patch("wosutil.tool.tasks.navigation.press_android_back_button"),
-            patch("wosutil.tool.tasks.navigation.time.sleep"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.is_on_screen, self.press_back, self.time_sleep = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        self.is_on_screen, self.press_back, self.time_sleep = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.is_game_on_pet_adventure_screen",
+            "wosutil.tool.tasks.navigation.press_android_back_button",
+            "wosutil.tool.tasks.navigation.time.sleep",
+        )
 
     def test_returns_true_when_already_on_screen(self):
         """No back press is needed when already on the pet adventure screen."""
@@ -389,16 +375,14 @@ class TestOpenPetAdventureChest(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.pets.click_on_coordinates"),
-            patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
-            patch("wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen"),
-            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.click_on_coordinates, self.press_back, self.ensure, self.time_sleep = self.mocks
+        self.click_on_coordinates, self.press_back, self.ensure, self.time_sleep = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.pets.click_on_coordinates",
+            "wosutil.tool.tasks.tasks.pets.press_android_back_button",
+            "wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen",
+            "wosutil.tool.tasks.tasks.pets.time.sleep",
+        )
         self.ensure.return_value = True
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_opens_chest_when_on_pet_adventure_screen(self):
         """The ready chest is opened by clicking it and the claim position."""
@@ -422,14 +406,12 @@ class TestSendPetAdventureChestsReschedule(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.pets.go_pet_adventure"),
-            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight"),
-            patch("wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.go_pet_adventure, self.midnight, self.is_on_screen = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        self.go_pet_adventure, self.midnight, self.is_on_screen = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.pets.go_pet_adventure",
+            "wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight",
+            "wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen",
+        )
 
     def test_reschedules_to_midnight_when_side_menu_button_missing(self):
         """A missing side menu button means no daily attempts: reschedule to 00:00 UTC."""
@@ -438,13 +420,6 @@ class TestSendPetAdventureChestsReschedule(unittest.TestCase):
         result = send_pet_adventure_chests(SESSION)
         self.assertEqual(result, TaskResult(True, 12345.0))
         self.midnight.assert_called_once_with(SESSION, fallback=PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS)
-
-    def test_uses_daily_limit_fallback_when_no_utc_clock(self):
-        """Without a UTC clock the task falls back to the daily limit reschedule."""
-        self.go_pet_adventure.return_value = False
-        self.midnight.return_value = PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS
-        result = send_pet_adventure_chests(SESSION)
-        self.assertEqual(result, TaskResult(True, PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS))
 
     def test_keeps_five_hour_reschedule_when_side_menu_opens(self):
         """The 5-hour reschedule is untouched when navigation succeeds."""
@@ -460,17 +435,6 @@ class TestSendPetAdventureChestsRetryDetection(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.pets.go_pet_adventure", return_value=True),
-            patch("wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.pets.detect_pet_adventure_chests"),
-            patch("wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen"),
-            patch("wosutil.tool.tasks.tasks.pets.start_pet_adventure_chests", return_value="done"),
-            patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
-            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
-            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=None),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
         (
             self.go_pet_adventure,
             self.is_on_screen,
@@ -480,12 +444,21 @@ class TestSendPetAdventureChestsRetryDetection(unittest.TestCase):
             self.press_back,
             self.time_sleep,
             self.midnight,
-        ) = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
-
-    def _chest(self, x, y, chest_type, state):
-        """Build a chest detection dict."""
-        return {"x": x, "y": y, "w": 90, "h": 80, "type": chest_type, "state": state}
+        ) = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.pets.go_pet_adventure",
+            "wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen",
+            "wosutil.tool.tasks.tasks.pets.detect_pet_adventure_chests",
+            "wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen",
+            "wosutil.tool.tasks.tasks.pets.start_pet_adventure_chests",
+            "wosutil.tool.tasks.tasks.pets.press_android_back_button",
+            "wosutil.tool.tasks.tasks.pets.time.sleep",
+            "wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight",
+        )
+        self.go_pet_adventure.return_value = True
+        self.is_on_screen.return_value = True
+        self.start_chests.return_value = "done"
+        self.midnight.return_value = None
 
     def test_retries_when_fewer_than_3_chests_detected_after_opening(self):
         """A transient <3 detection after opening a chest is retried, not aborted.
@@ -495,8 +468,8 @@ class TestSendPetAdventureChestsRetryDetection(unittest.TestCase):
         The task must retry until the 3 chests are visible instead of aborting.
         """
         self.detect.side_effect = [
-            [self._chest(100, 200, 2, "start"), self._chest(300, 500, 1, "start")],
-            [self._chest(100, 200, 2, "start"), self._chest(300, 500, 1, "start"), self._chest(500, 800, 1, "start")],
+            [_chest(100, 200, 2, "start"), _chest(300, 500, 1, "start")],
+            [_chest(100, 200, 2, "start"), _chest(300, 500, 1, "start"), _chest(500, 800, 1, "start")],
         ]
         result = send_pet_adventure_chests(SESSION)
         self.assertEqual(result, TaskResult(True, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
@@ -504,7 +477,7 @@ class TestSendPetAdventureChestsRetryDetection(unittest.TestCase):
 
     def test_aborts_after_retries_when_chests_never_appear(self):
         """The task aborts when fewer than 3 chests never become visible."""
-        self.detect.return_value = [self._chest(100, 200, 2, "start"), self._chest(300, 500, 1, "start")]
+        self.detect.return_value = [_chest(100, 200, 2, "start"), _chest(300, 500, 1, "start")]
         result = send_pet_adventure_chests(SESSION)
         self.assertEqual(result, TaskResult(False, PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS))
         self.start_chests.assert_not_called()
