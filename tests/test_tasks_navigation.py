@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import call, patch
 
-from tests.helpers import make_session
+from tests.helpers import make_session, start_patches
 from wosutil.config import (
     SCREEN_CHECK_THRESHOLD,
 )
@@ -38,15 +38,14 @@ class TestGoWorldMapSearch(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.ensure_world_screen"),
-            patch("wosutil.tool.tasks.navigation.click_on_coordinates"),
-            patch("wosutil.tool.tasks.navigation.scroll_screen"),
-            patch("wosutil.tool.tasks.navigation.time.sleep"),
-        ]
-        self.ensure_world, self.click_coords, self.scroll_screen, self.sleep = [p.start() for p in self.patchers]
+        self.ensure_world, self.click_coords, self.scroll_screen, self.sleep = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.ensure_world_screen",
+            "wosutil.tool.tasks.navigation.click_on_coordinates",
+            "wosutil.tool.tasks.navigation.scroll_screen",
+            "wosutil.tool.tasks.navigation.time.sleep",
+        )
         self.ensure_world.return_value = True
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_opens_search_with_scroll_by_default(self):
         """The default navigation opens the search and scrolls the resources."""
@@ -86,15 +85,13 @@ class TestIsGameOnHeroRecruitScreen(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.take_screenshot"),
-            patch("wosutil.tool.tasks.navigation.get_template_path"),
-            patch("wosutil.tool.tasks.navigation.get_roi"),
-            patch("wosutil.tool.tasks.navigation.find_template_center_on_screen"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.take_screenshot, self.get_template_path, self.get_roi, self.find_template = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        self.take_screenshot, self.get_template_path, self.get_roi, self.find_template = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.take_screenshot",
+            "wosutil.tool.tasks.navigation.get_template_path",
+            "wosutil.tool.tasks.navigation.get_roi",
+            "wosutil.tool.tasks.navigation.find_template_center_on_screen",
+        )
 
     def test_detects_screen_when_template_found_in_roi(self):
         """The screen is detected when the template matches inside the configured ROI."""
@@ -133,14 +130,12 @@ class TestEnsureHeroRecruitScreen(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.is_game_on_hero_recruit_screen"),
-            patch("wosutil.tool.tasks.navigation.go_hero_recruit_screen"),
-            patch("wosutil.tool.tasks.navigation.time.sleep"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.is_on_screen, self.go, self.time_sleep = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        self.is_on_screen, self.go, self.time_sleep = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.is_game_on_hero_recruit_screen",
+            "wosutil.tool.tasks.navigation.go_hero_recruit_screen",
+            "wosutil.tool.tasks.navigation.time.sleep",
+        )
 
     def test_returns_true_when_already_on_screen(self):
         """No navigation is needed when already on the hero recruit screen."""
@@ -172,15 +167,13 @@ class TestGoHeroRecruitScreen(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.is_game_on_hero_recruit_screen"),
-            patch("wosutil.tool.tasks.navigation.ensure_city_screen"),
-            patch("wosutil.tool.tasks.navigation.click_on"),
-            patch("wosutil.tool.tasks.navigation.click_on_coordinates"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.is_on_screen, self.ensure_city, self.click_on, self.click_coords = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        self.is_on_screen, self.ensure_city, self.click_on, self.click_coords = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.is_game_on_hero_recruit_screen",
+            "wosutil.tool.tasks.navigation.ensure_city_screen",
+            "wosutil.tool.tasks.navigation.click_on",
+            "wosutil.tool.tasks.navigation.click_on_coordinates",
+        )
 
     def test_navigates_from_city_screen(self):
         """Navigation clicks the heroes button and the recruit tab."""
@@ -212,19 +205,15 @@ class TestGoSidemenuTab(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.go_sidemenu"),
-            patch("wosutil.tool.tasks.navigation.get_roi"),
-            patch("wosutil.tool.tasks.navigation.click_on_text"),
-            patch("wosutil.tool.tasks.navigation.click_on_template"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.go_sidemenu, self.get_roi, self.click_text, self.click_template = self.mocks
+        self.go_sidemenu, self.click_text, self.click_template = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.go_sidemenu",
+            "wosutil.tool.tasks.navigation.click_on_text",
+            "wosutil.tool.tasks.navigation.click_on_template",
+        )
         self.go_sidemenu.return_value = True
-        self.get_roi.return_value = (0, 173, 484, 759)
         self.click_text.return_value = True
         self.click_template.return_value = True
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_go_sidemenu_city_clicks_city_tab(self):
         """The City tab selector opens the side menu and clicks 'City'."""
@@ -260,18 +249,14 @@ class TestGoTundraTrek(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.go_sidemenu_daily"),
-            patch("wosutil.tool.tasks.navigation.get_roi"),
-            patch("wosutil.tool.tasks.navigation.scroll_screen"),
-            patch("wosutil.tool.tasks.navigation.click_on_text"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.go_sidemenu_daily, self.get_roi, self.scroll_screen, self.click_text = self.mocks
+        self.go_sidemenu_daily, self.scroll_screen, self.click_text = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.go_sidemenu_daily",
+            "wosutil.tool.tasks.navigation.scroll_screen",
+            "wosutil.tool.tasks.navigation.click_on_text",
+        )
         self.go_sidemenu_daily.return_value = True
-        self.get_roi.return_value = (0, 173, 484, 759)
         self.click_text.return_value = True
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_navigates_through_daily_tab_and_entry(self):
         """The Daily tab is opened and the Tundra Trek entry is clicked by text."""
@@ -315,18 +300,14 @@ class TestGoPetAdventure(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.go_sidemenu_daily"),
-            patch("wosutil.tool.tasks.navigation.get_roi"),
-            patch("wosutil.tool.tasks.navigation.scroll_screen"),
-            patch("wosutil.tool.tasks.navigation.click_on_text"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.go_sidemenu_daily, self.get_roi, self.scroll_screen, self.click_text = self.mocks
+        self.go_sidemenu_daily, self.scroll_screen, self.click_text = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.go_sidemenu_daily",
+            "wosutil.tool.tasks.navigation.scroll_screen",
+            "wosutil.tool.tasks.navigation.click_on_text",
+        )
         self.go_sidemenu_daily.return_value = True
-        self.get_roi.return_value = (0, 173, 484, 759)
         self.click_text.return_value = True
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_navigates_through_daily_tab_and_pet_entry(self):
         """The Daily tab is opened and the lowest Pet Adventure entry is clicked by text."""
@@ -354,17 +335,15 @@ class TestGoIsland(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.go_sidemenu_daily"),
-            patch("wosutil.tool.tasks.navigation.scroll_screen"),
-            patch("wosutil.tool.tasks.navigation.click_on_text"),
-            patch("wosutil.tool.tasks.navigation.click_on_coordinates"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.go_sidemenu_daily, self.scroll_screen, self.click_text, self.click_coords = self.mocks
+        self.go_sidemenu_daily, self.scroll_screen, self.click_text, self.click_coords = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.go_sidemenu_daily",
+            "wosutil.tool.tasks.navigation.scroll_screen",
+            "wosutil.tool.tasks.navigation.click_on_text",
+            "wosutil.tool.tasks.navigation.click_on_coordinates",
+        )
         self.go_sidemenu_daily.return_value = True
         self.click_text.return_value = True
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_navigates_with_controlled_scroll_and_tree_click(self):
         """The Daily tab, a controlled 500px scroll and the Tree entry are used to reach the island."""
@@ -404,14 +383,12 @@ class TestClickOnSidemenuText(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.click_on_text"),
-            patch("wosutil.tool.tasks.navigation.scroll_screen"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.click_text, self.scroll_screen = self.mocks
+        self.click_text, self.scroll_screen = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.click_on_text",
+            "wosutil.tool.tasks.navigation.scroll_screen",
+        )
         self.click_text.return_value = True
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_clicks_without_scrolling_when_visible(self):
         """A visible entry is clicked without scrolling the menu."""
@@ -449,15 +426,13 @@ class TestIsGameOnScreen(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.navigation.take_screenshot"),
-            patch("wosutil.tool.tasks.navigation.get_template_path"),
-            patch("wosutil.tool.tasks.navigation.get_roi"),
-            patch("wosutil.tool.tasks.navigation.find_template_center_on_screen"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.take_screenshot, self.get_template_path, self.get_roi, self.find_template = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        self.take_screenshot, self.get_template_path, self.get_roi, self.find_template = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.take_screenshot",
+            "wosutil.tool.tasks.navigation.get_template_path",
+            "wosutil.tool.tasks.navigation.get_roi",
+            "wosutil.tool.tasks.navigation.find_template_center_on_screen",
+        )
 
     def test_detects_screen_with_configured_template_and_roi(self):
         """The screen is detected with the given template and ROI."""
@@ -479,63 +454,40 @@ class TestIsGameOnScreen(unittest.TestCase):
 
 
 class TestGoAllianceTab(unittest.TestCase):
-    """Test the go_alliance_tab navigation helper."""
+    """Test cases for the go_alliance_tab navigation helper."""
 
-    def test_clicks_alliance_when_on_city_screen(self):
-        """On the city screen it clicks alliance without ensuring the screen."""
-        with (
-            patch("wosutil.tool.tasks.navigation.is_game_on_city_screen", return_value=True),
-            patch("wosutil.tool.tasks.navigation.is_game_on_world_screen") as is_world,
-            patch("wosutil.tool.tasks.navigation.ensure_city_screen") as ensure_city,
-            patch("wosutil.tool.tasks.navigation.click_on") as click_on,
-        ):
-            result = go_alliance_tab(SESSION)
+    def test_clicks_alliance_from_city_world_or_ensured_city(self):
+        """Alliance opens directly from city/world, or only after ensuring the city."""
+        cases = [
+            # city, world, ensure_result, expected, click, ensure_called, world_checked
+            (True, False, False, True, True, False, False),
+            (False, True, False, True, True, False, True),
+            (False, False, True, True, True, True, True),
+            (False, False, False, False, False, True, True),
+        ]
+        for city, world, ensure_result, expected, clicks, ensure_called, world_checked in cases:
+            with (
+                self.subTest(city=city, world=world, ensure=ensure_result),
+                patch("wosutil.tool.tasks.navigation.is_game_on_city_screen", return_value=city),
+                patch("wosutil.tool.tasks.navigation.is_game_on_world_screen", return_value=world) as is_world,
+                patch("wosutil.tool.tasks.navigation.ensure_city_screen", return_value=ensure_result) as ensure_city,
+                patch("wosutil.tool.tasks.navigation.click_on") as click_on,
+            ):
+                result = go_alliance_tab(SESSION)
 
-        self.assertTrue(result)
-        click_on.assert_called_once_with("alliance", SESSION, delay=1.5)
-        ensure_city.assert_not_called()
-        is_world.assert_not_called()
-
-    def test_clicks_alliance_when_on_world_screen(self):
-        """On the world screen it clicks alliance without ensuring the city screen."""
-        with (
-            patch("wosutil.tool.tasks.navigation.is_game_on_city_screen", return_value=False),
-            patch("wosutil.tool.tasks.navigation.is_game_on_world_screen", return_value=True),
-            patch("wosutil.tool.tasks.navigation.ensure_city_screen") as ensure_city,
-            patch("wosutil.tool.tasks.navigation.click_on") as click_on,
-        ):
-            result = go_alliance_tab(SESSION)
-
-        self.assertTrue(result)
-        click_on.assert_called_once_with("alliance", SESSION, delay=1.5)
-        ensure_city.assert_not_called()
-
-    def test_ensures_city_screen_when_on_neither_screen(self):
-        """When on neither screen it ensures the city screen first."""
-        with (
-            patch("wosutil.tool.tasks.navigation.is_game_on_city_screen", return_value=False),
-            patch("wosutil.tool.tasks.navigation.is_game_on_world_screen", return_value=False),
-            patch("wosutil.tool.tasks.navigation.ensure_city_screen", return_value=True) as ensure_city,
-            patch("wosutil.tool.tasks.navigation.click_on") as click_on,
-        ):
-            result = go_alliance_tab(SESSION)
-
-        self.assertTrue(result)
-        ensure_city.assert_called_once_with(SESSION)
-        click_on.assert_called_once_with("alliance", SESSION, delay=1.5)
-
-    def test_returns_false_when_city_screen_unreachable(self):
-        """When the city screen cannot be reached it returns False without clicking."""
-        with (
-            patch("wosutil.tool.tasks.navigation.is_game_on_city_screen", return_value=False),
-            patch("wosutil.tool.tasks.navigation.is_game_on_world_screen", return_value=False),
-            patch("wosutil.tool.tasks.navigation.ensure_city_screen", return_value=False),
-            patch("wosutil.tool.tasks.navigation.click_on") as click_on,
-        ):
-            result = go_alliance_tab(SESSION)
-
-        self.assertFalse(result)
-        click_on.assert_not_called()
+                self.assertEqual(result, expected)
+                if clicks:
+                    click_on.assert_called_once_with("alliance", SESSION, delay=1.5)
+                else:
+                    click_on.assert_not_called()
+                if ensure_called:
+                    ensure_city.assert_called_once_with(SESSION)
+                else:
+                    ensure_city.assert_not_called()
+                if world_checked:
+                    is_world.assert_called_once_with(SESSION)
+                else:
+                    is_world.assert_not_called()
 
 
 class TestGoRallyTab(unittest.TestCase):
@@ -557,7 +509,6 @@ class TestGoRallyTab(unittest.TestCase):
 
         self.assertFalse(result)
         click_coords.assert_not_called()
-
 
 
 if __name__ == "__main__":

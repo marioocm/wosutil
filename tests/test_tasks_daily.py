@@ -1,9 +1,8 @@
 """Unit tests for daily task flows."""
 
 import unittest
-from unittest.mock import patch
 
-from tests.helpers import make_session
+from tests.helpers import make_session, start_patches
 from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.daily import claim_storehouse_stamina
 
@@ -15,15 +14,6 @@ class TestClaimStorehouseStamina(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.daily.ensure_city_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.daily.click_on"),
-            patch("wosutil.tool.tasks.tasks.daily.click_on_template", return_value=False),
-            patch("wosutil.tool.tasks.tasks.daily.get_roi", return_value=(0, 0, 1, 1)),
-            patch("wosutil.tool.tasks.tasks.daily.read_screen_time", return_value=500),
-            patch("wosutil.tool.tasks.tasks.daily.press_android_back_button"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
         (
             self.ensure_city,
             self.click_on,
@@ -31,8 +21,19 @@ class TestClaimStorehouseStamina(unittest.TestCase):
             self.get_roi,
             self.read_screen_time,
             self.back_button,
-        ) = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        ) = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.daily.ensure_city_screen",
+            "wosutil.tool.tasks.tasks.daily.click_on",
+            "wosutil.tool.tasks.tasks.daily.click_on_template",
+            "wosutil.tool.tasks.tasks.daily.get_roi",
+            "wosutil.tool.tasks.tasks.daily.read_screen_time",
+            "wosutil.tool.tasks.tasks.daily.press_android_back_button",
+        )
+        self.ensure_city.return_value = True
+        self.click_on_template.return_value = False
+        self.get_roi.return_value = (0, 0, 1, 1)
+        self.read_screen_time.return_value = 500
 
     def test_uses_city_stamina_shortcut(self):
         """The stamina shortcut is clicked directly and one back press returns to the city."""
@@ -51,7 +52,6 @@ class TestClaimStorehouseStamina(unittest.TestCase):
         self.click_on.assert_not_called()
         self.click_on_template.assert_not_called()
         self.back_button.assert_not_called()
-
 
 
 if __name__ == "__main__":

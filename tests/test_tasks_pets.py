@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import call, patch
 
-from tests.helpers import make_session
+from tests.helpers import make_session, start_patches
 from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.pets import (
     PET_SKILL_RESCHEDULE_SECONDS,
@@ -72,18 +72,6 @@ class TestClaimPetAdventureAllyTreasure(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.pets.go_pet_adventure", return_value=True),
-            patch("wosutil.tool.tasks.tasks.pets.click_on_coordinates"),
-            patch("wosutil.tool.tasks.tasks.pets.take_screenshot", return_value="shot.png"),
-            patch("wosutil.tool.tasks.tasks.pets.find_all_text_on_screen", return_value=[]),
-            patch("wosutil.tool.tasks.tasks.pets.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.tasks.pets.click_on_text", return_value=True),
-            patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
-            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=43200.0),
-            patch("wosutil.tool.tasks.tasks.pets.get_roi", return_value=(30, 280, 665, 875)),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
         (
             self.go_pet_adventure,
             self.click,
@@ -94,8 +82,24 @@ class TestClaimPetAdventureAllyTreasure(unittest.TestCase):
             self.back_button,
             self.get_seconds,
             self.get_roi,
-        ) = self.mocks
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        ) = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.pets.go_pet_adventure",
+            "wosutil.tool.tasks.tasks.pets.click_on_coordinates",
+            "wosutil.tool.tasks.tasks.pets.take_screenshot",
+            "wosutil.tool.tasks.tasks.pets.find_all_text_on_screen",
+            "wosutil.tool.tasks.tasks.pets.delete_temp_screenshot",
+            "wosutil.tool.tasks.tasks.pets.click_on_text",
+            "wosutil.tool.tasks.tasks.pets.press_android_back_button",
+            "wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight",
+            "wosutil.tool.tasks.tasks.pets.get_roi",
+        )
+        self.go_pet_adventure.return_value = True
+        self.take_screenshot.return_value = "shot.png"
+        self.find_all_text.return_value = []
+        self.click_on_text.return_value = True
+        self.get_seconds.return_value = 43200.0
+        self.get_roi.return_value = (30, 280, 665, 875)
 
     def test_shares_every_visible_treasure_before_claiming(self):
         """All the Share buttons from one capture are clicked before switching tabs."""
@@ -150,7 +154,6 @@ class TestClaimPetAdventureAllyTreasure(unittest.TestCase):
                 call(359, 1254, SESSION, clicks=3),
             ],
         )
-
 
 
 if __name__ == "__main__":

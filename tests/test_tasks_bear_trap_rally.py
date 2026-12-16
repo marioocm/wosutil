@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import call, patch
 
-from tests.helpers import make_session
+from tests.helpers import make_session, start_patches
 from wosutil.tool.tasks.tasks.bear_trap import (
     BEAR_RALLY_MARGIN_SECONDS,
     BEAR_RALLY_RETRY_SECONDS,
@@ -78,7 +78,7 @@ class TestReadRallyHelpers(unittest.TestCase):
         mock_read.assert_called_once_with("/tmp/shot.png", roi=roi)
 
     def test_join_buttons_centers_sorted(self):
-        """Join button centers are returned top to bottom, matched in color at 0.9."""
+        """Join button centers are returned top to bottom, matched in color at 0.96."""
         roi = (393, 173, 323, 817)
         boxes = [(617, 778, 48, 44), (617, 371, 48, 44)]
         with (
@@ -97,19 +97,6 @@ class TestJoinBearRally(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.bear_trap.go_rally_tab", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.tasks.bear_trap._read_rally_countdowns"),
-            patch("wosutil.tool.tasks.tasks.bear_trap._read_join_rally_buttons"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.click_on_coordinates"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.select_march"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.send_march", return_value=60),
-            patch("wosutil.tool.tasks.tasks.bear_trap.press_android_back_button"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.sleep"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
         (
             self.go_rally_tab,
             self.take_screenshot,
@@ -121,10 +108,24 @@ class TestJoinBearRally(unittest.TestCase):
             self.send_march,
             self.back_button,
             self.sleep,
-        ) = self.mocks
+        ) = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.bear_trap.go_rally_tab",
+            "wosutil.tool.tasks.tasks.bear_trap.take_screenshot",
+            "wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot",
+            "wosutil.tool.tasks.tasks.bear_trap._read_rally_countdowns",
+            "wosutil.tool.tasks.tasks.bear_trap._read_join_rally_buttons",
+            "wosutil.tool.tasks.tasks.bear_trap.click_on_coordinates",
+            "wosutil.tool.tasks.tasks.bear_trap.select_march",
+            "wosutil.tool.tasks.tasks.bear_trap.send_march",
+            "wosutil.tool.tasks.tasks.bear_trap.press_android_back_button",
+            "wosutil.tool.tasks.tasks.bear_trap.time.sleep",
+        )
+        self.go_rally_tab.return_value = True
+        self.take_screenshot.return_value = "/tmp/shot.png"
         self.read_countdowns.return_value = [(156, (479, 208, 203, 25))]
         self.read_buttons.return_value = [(642, 392)]
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
+        self.send_march.return_value = 60
 
     def test_joins_valid_rally_and_returns_timer_plus_margin(self):
         """A valid rally is joined with the given march and the cooldown is returned."""
@@ -184,16 +185,6 @@ class TestCallBearRally(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.click_on_template", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.click_on_coordinates"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.select_march"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.send_march", return_value=60),
-            patch("wosutil.tool.tasks.tasks.bear_trap.press_android_back_button"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_bear_rally_call_march", return_value=4),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
         (
             self.ensure_world,
             self.click_template,
@@ -202,12 +193,20 @@ class TestCallBearRally(unittest.TestCase):
             self.send_march,
             self.back_button,
             self.get_march,
-        ) = self.mocks
-
-    def tearDown(self):
-        """Stop shared mocks."""
-        for p in self.patchers:
-            p.stop()
+        ) = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen",
+            "wosutil.tool.tasks.tasks.bear_trap.click_on_template",
+            "wosutil.tool.tasks.tasks.bear_trap.click_on_coordinates",
+            "wosutil.tool.tasks.tasks.bear_trap.select_march",
+            "wosutil.tool.tasks.tasks.bear_trap.send_march",
+            "wosutil.tool.tasks.tasks.bear_trap.press_android_back_button",
+            "wosutil.tool.tasks.tasks.bear_trap.get_bear_rally_call_march",
+        )
+        self.ensure_world.return_value = True
+        self.click_template.return_value = True
+        self.send_march.return_value = 60
+        self.get_march.return_value = 4
 
     def test_calls_rally_and_returns_double_march_time_plus_prep(self):
         """A successful rally returns march time x2 plus the preparation time."""
@@ -268,7 +267,6 @@ class TestCallBearRally(unittest.TestCase):
 
         self.assertIsNone(result)
         self.back_button.assert_called_once_with(SESSION)
-
 
 
 if __name__ == "__main__":

@@ -2,10 +2,12 @@
 
 import calendar
 import unittest
+from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from tests.helpers import make_session
-from wosutil.tool.tasks.task_model import TaskResult, TaskSpec, TaskState
+from tests.helpers import FakeClock, make_session, make_spec, make_task_state, start_patches
+from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.bear_trap import (
     BEAR_TRAP_DURATION_SECONDS,
     BEAR_TRAP_PREP_SECONDS,
@@ -23,16 +25,7 @@ SESSION = make_session(0)
 
 def _task_state(task_id, next_run_time):
     """Build a running task state."""
-    spec = TaskSpec(
-        id=task_id,
-        name=task_id,
-        description="",
-        function=lambda session: TaskResult(True),
-        priority=0,
-        reschedule_seconds=60,
-        category="test",
-    )
-    return TaskState(spec=spec, next_run_time=next_run_time, reschedule_seconds=60)
+    return make_task_state(make_spec(task_id, priority=0), next_run_time)
 
 
 class TestNextBearHuntStart(unittest.TestCase):
@@ -70,6 +63,11 @@ class TestNextBearHuntStart(unittest.TestCase):
 class TestReconcileBearTrapSchedule(unittest.TestCase):
     """Test aligning a saved bear trap schedule with the fresh hunt times."""
 
+    def setUp(self):
+        """Stub the cached Bear Hunt schedule."""
+        self.get_hunts = start_patches(self, "wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times")[0]
+        self.get_hunts.return_value = [NEXT_HUNT]
+
     @staticmethod
     def _tasks(next_run_time):
         return [_task_state("play_bear_trap", next_run_time)]
@@ -78,8 +76,7 @@ class TestReconcileBearTrapSchedule(unittest.TestCase):
         """A saved date beyond the next known hunt is brought forward."""
         now = NEXT_HUNT_START - 24 * 60 * 60
         tasks = self._tasks(NEXT_HUNT_START + 30 * 24 * 60 * 60)
-        with patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[NEXT_HUNT]):
-            moved = reconcile_bear_trap_schedule(SESSION, tasks, now=now)
+        moved = reconcile_bear_trap_schedule(SESSION, tasks, now=now)
         self.assertTrue(moved)
         self.assertEqual(tasks[0].next_run_time, NEXT_HUNT_START - BEAR_TRAP_PREP_SECONDS)
 
@@ -88,8 +85,7 @@ class TestReconcileBearTrapSchedule(unittest.TestCase):
         now = NEXT_HUNT_START - 24 * 60 * 60
         saved = now + 3600
         tasks = self._tasks(saved)
-        with patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[NEXT_HUNT]):
-            moved = reconcile_bear_trap_schedule(SESSION, tasks, now=now)
+        moved = reconcile_bear_trap_schedule(SESSION, tasks, now=now)
         self.assertFalse(moved)
         self.assertEqual(tasks[0].next_run_time, saved)
 
@@ -97,25 +93,36 @@ class TestReconcileBearTrapSchedule(unittest.TestCase):
         """A hunt already in its attack window makes the task run immediately."""
         now = NEXT_HUNT_START + 10 * 60
         tasks = self._tasks(NEXT_HUNT_START + 30 * 24 * 60 * 60)
-        with patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[NEXT_HUNT]):
-            moved = reconcile_bear_trap_schedule(SESSION, tasks, now=now)
+        moved = reconcile_bear_trap_schedule(SESSION, tasks, now=now)
         self.assertTrue(moved)
         self.assertEqual(tasks[0].next_run_time, now)
 
     def test_no_hunt_keeps_saved_schedule(self):
         """Without a fresh hunt time the saved schedule is left untouched."""
+        self.get_hunts.return_value = []
         saved = NEXT_HUNT_START + 30 * 24 * 60 * 60
         tasks = self._tasks(saved)
-        with patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[]):
-            moved = reconcile_bear_trap_schedule(SESSION, tasks, now=NEXT_HUNT_START)
+        moved = reconcile_bear_trap_schedule(SESSION, tasks, now=NEXT_HUNT_START)
         self.assertFalse(moved)
         self.assertEqual(tasks[0].next_run_time, saved)
 
     def test_task_not_in_profile_is_ignored(self):
         """Profiles without the bear trap task keep their schedule untouched."""
-        with patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[NEXT_HUNT]):
-            moved = reconcile_bear_trap_schedule(SESSION, [_task_state("claim_mail", 0)], now=NEXT_HUNT_START)
+        moved = reconcile_bear_trap_schedule(SESSION, [_task_state("claim_mail", 0)], now=NEXT_HUNT_START)
         self.assertFalse(moved)
+
+
+@contextmanager
+def _play_env(run_at, hunts, prepare_result=True):
+    """Stub the clock, cached hunts, sync and preparation of play_bear_trap."""
+    hunt_values = iter(hunts)
+    with (
+        patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=run_at),
+        patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", side_effect=lambda session: next(hunt_values)) as get_hunts,
+        patch("wosutil.tool.tasks.tasks.bear_trap.sync_utc_time", return_value=True) as sync,
+        patch("wosutil.tool.tasks.tasks.bear_trap._bear_trap_prepare_and_join", return_value=prepare_result) as prepare,
+    ):
+        yield get_hunts, sync, prepare
 
 
 class TestPlayBearTrapScheduling(unittest.TestCase):
@@ -124,12 +131,7 @@ class TestPlayBearTrapScheduling(unittest.TestCase):
     def test_schedules_preparation_before_next_hunt(self):
         """A task run long before the hunt refreshes the schedule and reschedules for T-5 minutes."""
         run_at = NEXT_HUNT_START - 24 * 60 * 60
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=run_at),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[NEXT_HUNT]) as get_hunts,
-            patch("wosutil.tool.tasks.tasks.bear_trap.sync_utc_time", return_value=True) as sync,
-            patch("wosutil.tool.tasks.tasks.bear_trap._bear_trap_prepare_and_join") as prepare,
-        ):
+        with _play_env(run_at, [[NEXT_HUNT], [NEXT_HUNT]], prepare_result=True) as (get_hunts, sync, prepare):
             result = play_bear_trap(SESSION)
 
         self.assertEqual(result, TaskResult(True, (NEXT_HUNT_START - BEAR_TRAP_PREP_SECONDS) - run_at))
@@ -142,12 +144,7 @@ class TestPlayBearTrapScheduling(unittest.TestCase):
         run_at = NEXT_HUNT_START - BEAR_TRAP_PREP_SECONDS + 60
         next_hunt = (2026, 8, 27, 12, 0)
         next_hunt_start = calendar.timegm((2026, 8, 27, 12, 0, 0, 0, 0))
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=run_at),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", side_effect=iter([[NEXT_HUNT], [next_hunt]])),
-            patch("wosutil.tool.tasks.tasks.bear_trap.sync_utc_time", return_value=True) as sync,
-            patch("wosutil.tool.tasks.tasks.bear_trap._bear_trap_prepare_and_join", return_value=True) as prepare,
-        ):
+        with _play_env(run_at, [[NEXT_HUNT], [next_hunt]]) as (_get_hunts, sync, prepare):
             result = play_bear_trap(SESSION)
 
         self.assertEqual(result, TaskResult(True, next_hunt_start - BEAR_TRAP_PREP_SECONDS - run_at))
@@ -156,12 +153,7 @@ class TestPlayBearTrapScheduling(unittest.TestCase):
 
     def test_skips_without_schedule(self):
         """Without any hunt seen in the task list the task never attacks, it only retries."""
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=NEXT_HUNT_START),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[]),
-            patch("wosutil.tool.tasks.tasks.bear_trap.sync_utc_time", return_value=True) as sync,
-            patch("wosutil.tool.tasks.tasks.bear_trap._bear_trap_prepare_and_join", return_value=True) as prepare,
-        ):
+        with _play_env(NEXT_HUNT_START, [[], []]) as (_get_hunts, sync, prepare):
             result = play_bear_trap(SESSION)
 
         self.assertEqual(result, TaskResult(True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS))
@@ -170,12 +162,7 @@ class TestPlayBearTrapScheduling(unittest.TestCase):
 
     def test_retries_when_only_ended_hunts_known(self):
         """Known hunts that all ended reschedule for a later retry instead of running."""
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=NEXT_HUNT_START + BEAR_TRAP_DURATION_SECONDS),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[NEXT_HUNT]),
-            patch("wosutil.tool.tasks.tasks.bear_trap.sync_utc_time", return_value=True) as sync,
-            patch("wosutil.tool.tasks.tasks.bear_trap._bear_trap_prepare_and_join") as prepare,
-        ):
+        with _play_env(NEXT_HUNT_START + BEAR_TRAP_DURATION_SECONDS, [[NEXT_HUNT], [NEXT_HUNT]]) as (_get_hunts, sync, prepare):
             result = play_bear_trap(SESSION)
 
         self.assertEqual(result, TaskResult(True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS))
@@ -185,12 +172,7 @@ class TestPlayBearTrapScheduling(unittest.TestCase):
     def test_failed_preparation_retries_instead_of_default_schedule(self):
         """A failed preparation re-polls the task list instead of falling back to a blind default."""
         run_at = NEXT_HUNT_START - BEAR_TRAP_PREP_SECONDS + 60
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=run_at),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", return_value=[NEXT_HUNT]),
-            patch("wosutil.tool.tasks.tasks.bear_trap.sync_utc_time", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap._bear_trap_prepare_and_join", return_value=False) as prepare,
-        ):
+        with _play_env(run_at, [[NEXT_HUNT]], prepare_result=False) as (_get_hunts, _sync, prepare):
             result = play_bear_trap(SESSION)
 
         self.assertEqual(result, TaskResult(False, BEAR_TRAP_SCHEDULE_RETRY_SECONDS))
@@ -206,12 +188,7 @@ class TestPlayBearTrapScheduling(unittest.TestCase):
         run_at = NEXT_HUNT_START - BEAR_TRAP_PREP_SECONDS
         next_hunt = (2026, 8, 27, 12, 0)
         next_hunt_start = calendar.timegm((2026, 8, 27, 12, 0, 0, 0, 0))
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=run_at),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", side_effect=iter([[later_hunt], [NEXT_HUNT], [next_hunt]])) as get_hunts,
-            patch("wosutil.tool.tasks.tasks.bear_trap.sync_utc_time", return_value=True) as sync,
-            patch("wosutil.tool.tasks.tasks.bear_trap._bear_trap_prepare_and_join", return_value=True) as prepare,
-        ):
+        with _play_env(run_at, [[later_hunt], [NEXT_HUNT], [next_hunt]]) as (get_hunts, sync, prepare):
             result = play_bear_trap(SESSION)
 
         self.assertEqual(result, TaskResult(True, next_hunt_start - BEAR_TRAP_PREP_SECONDS - run_at))
@@ -224,12 +201,7 @@ class TestPlayBearTrapScheduling(unittest.TestCase):
         next_hunt = (2026, 8, 27, 12, 0)
         next_hunt_start = calendar.timegm((2026, 8, 27, 12, 0, 0, 0, 0))
         run_at = NEXT_HUNT_START - BEAR_TRAP_PREP_SECONDS + 60
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=run_at),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_cached_bear_hunt_times", side_effect=iter([[NEXT_HUNT], [next_hunt]])),
-            patch("wosutil.tool.tasks.tasks.bear_trap.sync_utc_time", return_value=True) as sync,
-            patch("wosutil.tool.tasks.tasks.bear_trap._bear_trap_prepare_and_join", return_value=True) as prepare,
-        ):
+        with _play_env(run_at, [[NEXT_HUNT], [next_hunt]]) as (_get_hunts, sync, prepare):
             result = play_bear_trap(SESSION)
 
         self.assertEqual(result, TaskResult(True, next_hunt_start - BEAR_TRAP_PREP_SECONDS - run_at))
@@ -237,132 +209,70 @@ class TestPlayBearTrapScheduling(unittest.TestCase):
         prepare.assert_called_once_with(SESSION, end=NEXT_HUNT_START + BEAR_TRAP_DURATION_SECONDS)
 
 
+@contextmanager
+def _prepare_env(clock_values, *, call_result=420, call_side_effect=None, join_result=None):
+    """Stub the world, pet skills, clock and rally actions of the preparation window."""
+    with (
+        patch("wosutil.tool.tasks.tasks.bear_trap.time.time", side_effect=FakeClock(*clock_values)),
+        patch("wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen", return_value=True),
+        patch("wosutil.tool.tasks.tasks.bear_trap.take_screenshot", return_value="/tmp/shot.png"),
+        patch("wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot"),
+        patch("wosutil.tool.tasks.tasks.bear_trap.find_text_center_on_screen", return_value=(False, None)),
+        patch("wosutil.tool.tasks.tasks.bear_trap.activate_battle_pet_skills", return_value=True) as activate,
+        patch("wosutil.tool.tasks.tasks.bear_trap.get_bear_trap_marches", return_value=[1]),
+        patch.object(SESSION.runtime.stop_signal, "wait", return_value=False) as stop_wait,
+        patch("wosutil.tool.tasks.tasks.bear_trap.call_bear_rally", return_value=call_result, side_effect=call_side_effect) as call_rally,
+        patch("wosutil.tool.tasks.tasks.bear_trap.join_bear_rally", return_value=join_result) as join,
+    ):
+        yield SimpleNamespace(activate=activate, stop_wait=stop_wait, call_rally=call_rally, join=join)
+
+
 class TestBearTrapPrepareAndJoin(unittest.TestCase):
     """Test the preparation + join window of the bear trap task."""
-
-    def _clock(self, *values):
-        """Return a time.time side effect: queued values, then a huge jump.
-
-        The final default is beyond every test window, so the main loop exits
-        as soon as the queued sequence is consumed. Each test sizes its
-        sequence so the default lands exactly on a loop check.
-        """
-        clock = iter(values)
-        return lambda: next(clock, values[-1] + 999999)
 
     def test_waits_inside_until_window_start(self):
         """Firing during preparation waits until the hunt starts before joining."""
         run_at = NEXT_HUNT_START - BEAR_TRAP_PREP_SECONDS + 60
         seq = [run_at, NEXT_HUNT_START] + [NEXT_HUNT_START + 1 + i for i in range(11)]
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", side_effect=self._clock(*seq)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.find_text_center_on_screen", return_value=(False, None)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.activate_battle_pet_skills", return_value=True) as activate,
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_bear_trap_marches", return_value=[1]),
-            patch.object(SESSION.runtime.stop_signal, "wait", return_value=False) as stop_wait,
-            patch("wosutil.tool.tasks.tasks.bear_trap.call_bear_rally", return_value=None) as call_rally,
-            patch("wosutil.tool.tasks.tasks.bear_trap.join_bear_rally", return_value=None) as join,
-        ):
+        with _prepare_env(seq, call_result=None) as mocks:
             result = _bear_trap_prepare_and_join(SESSION, NEXT_HUNT_START + BEAR_TRAP_DURATION_SECONDS)
 
         self.assertTrue(result)
-        activate.assert_called_once_with(SESSION)
-        call_rally.assert_called_once_with(SESSION)
-        join.assert_called_once_with(SESSION, 1)
-        stop_wait.assert_called()
+        mocks.activate.assert_called_once_with(SESSION)
+        mocks.call_rally.assert_called_once_with(SESSION)
+        mocks.join.assert_called_once_with(SESSION, 1)
+        mocks.stop_wait.assert_called()
 
-    def test_joins_immediately_after_window_start(self):
-        """Firing when the window already started skips the wait and joins."""
+    def test_own_rally_has_priority_and_joins_after_window_start(self):
+        """A successful own rally sets the cooldown and the march joins an ally rally."""
         now = NEXT_HUNT_START + 60
-        seq = [now + i for i in range(7)]
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", side_effect=self._clock(*seq)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.find_text_center_on_screen", return_value=(False, None)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.activate_battle_pet_skills", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_bear_trap_marches", return_value=[1]),
-            patch.object(SESSION.runtime.stop_signal, "wait", return_value=False),
-            patch("wosutil.tool.tasks.tasks.bear_trap.call_bear_rally", return_value=420) as call_rally,
-            patch("wosutil.tool.tasks.tasks.bear_trap.join_bear_rally", return_value=None) as join,
-        ):
+        with _prepare_env([now + i for i in range(7)], call_result=420) as mocks:
             result = _bear_trap_prepare_and_join(SESSION, NEXT_HUNT_START + BEAR_TRAP_DURATION_SECONDS)
 
         self.assertTrue(result)
-        call_rally.assert_called_once_with(SESSION)
-        join.assert_called_once_with(SESSION, 1)
-
-    def test_own_rally_has_priority_and_sets_cooldown(self):
-        """A successful own rally blocks further rallies until its cooldown."""
-        now = NEXT_HUNT_START + 60
-        seq = [now + i for i in range(7)]
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", side_effect=self._clock(*seq)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.find_text_center_on_screen", return_value=(False, None)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.activate_battle_pet_skills", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_bear_trap_marches", return_value=[1]),
-            patch.object(SESSION.runtime.stop_signal, "wait", return_value=False),
-            patch("wosutil.tool.tasks.tasks.bear_trap.call_bear_rally", return_value=420) as call_rally,
-            patch("wosutil.tool.tasks.tasks.bear_trap.join_bear_rally", return_value=None) as join,
-        ):
-            result = _bear_trap_prepare_and_join(SESSION, NEXT_HUNT_START + BEAR_TRAP_DURATION_SECONDS)
-
-        self.assertTrue(result)
-        call_rally.assert_called_once_with(SESSION)
-        join.assert_called_once_with(SESSION, 1)
+        mocks.call_rally.assert_called_once_with(SESSION)
+        mocks.join.assert_called_once_with(SESSION, 1)
 
     def test_own_rally_retried_after_failure(self):
         """A failed own rally is retried after a short wait."""
         now = NEXT_HUNT_START + 60
-        seq = [now + i for i in range(31)]
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", side_effect=self._clock(*seq)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.find_text_center_on_screen", return_value=(False, None)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.activate_battle_pet_skills", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_bear_trap_marches", return_value=[1]),
-            patch.object(SESSION.runtime.stop_signal, "wait", return_value=False),
-            patch("wosutil.tool.tasks.tasks.bear_trap.call_bear_rally", side_effect=[None, 420]) as call_rally,
-            patch("wosutil.tool.tasks.tasks.bear_trap.join_bear_rally", return_value=None) as join,
-        ):
+        with _prepare_env([now + i for i in range(31)], call_side_effect=[None, 420]) as mocks:
             result = _bear_trap_prepare_and_join(SESSION, NEXT_HUNT_START + BEAR_TRAP_DURATION_SECONDS)
 
         self.assertTrue(result)
-        self.assertEqual(call_rally.call_count, 2)
-        join.assert_called_once_with(SESSION, 1)
+        self.assertEqual(mocks.call_rally.call_count, 2)
+        mocks.join.assert_called_once_with(SESSION, 1)
 
     def test_own_rally_skipped_when_window_almost_over(self):
         """An own rally is not called when the hunt would end before it prepares."""
         now = NEXT_HUNT_START + 60
-        seq = [now + i for i in range(9)]
-        with (
-            patch("wosutil.tool.tasks.tasks.bear_trap.time.time", side_effect=self._clock(*seq)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.tasks.bear_trap.find_text_center_on_screen", return_value=(False, None)),
-            patch("wosutil.tool.tasks.tasks.bear_trap.activate_battle_pet_skills", return_value=True),
-            patch("wosutil.tool.tasks.tasks.bear_trap.get_bear_trap_marches", return_value=[1]),
-            patch.object(SESSION.runtime.stop_signal, "wait", return_value=False),
-            patch("wosutil.tool.tasks.tasks.bear_trap.call_bear_rally", return_value=420) as call_rally,
-            patch("wosutil.tool.tasks.tasks.bear_trap.join_bear_rally", return_value=None) as join,
-        ):
+        with _prepare_env([now + i for i in range(9)], call_result=420) as mocks:
             end = NEXT_HUNT_START + 6 * 60  # window ends 6 minutes after the start
             result = _bear_trap_prepare_and_join(SESSION, end)
 
         self.assertTrue(result)
-        call_rally.assert_not_called()
-        join.assert_called_once_with(SESSION, 1)
-
+        mocks.call_rally.assert_not_called()
+        mocks.join.assert_called_once_with(SESSION, 1)
 
 
 if __name__ == "__main__":

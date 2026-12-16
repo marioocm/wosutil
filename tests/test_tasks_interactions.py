@@ -3,12 +3,12 @@
 import unittest
 from unittest.mock import call, patch
 
-from tests.helpers import make_session
+from tests.helpers import make_session, start_patches
 from wosutil.config import (
     CLICK_DELAY,
     SCREEN_CHECK_THRESHOLD,
 )
-from wosutil.tool.tasks.interactions import click_first_found_template, click_on_template, click_on_text
+from wosutil.tool.tasks.interactions import click_first_found_template, click_leftmost_template, click_on_template, click_on_text
 
 SESSION = make_session(0)
 
@@ -18,17 +18,15 @@ class TestClickOnTemplate(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.interactions.take_screenshot"),
-            patch("wosutil.tool.tasks.interactions.get_template_path"),
-            patch("wosutil.tool.tasks.interactions.find_template_center_on_screen"),
-            patch("wosutil.tool.tasks.interactions.click_on_coordinates"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.take_screenshot, self.get_template_path, self.find_center, self.click_coords = self.mocks
+        self.take_screenshot, self.get_template_path, self.find_center, self.click_coords = start_patches(
+            self,
+            "wosutil.tool.tasks.interactions.take_screenshot",
+            "wosutil.tool.tasks.interactions.get_template_path",
+            "wosutil.tool.tasks.interactions.find_template_center_on_screen",
+            "wosutil.tool.tasks.interactions.click_on_coordinates",
+        )
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.get_template_path.return_value = "/tmp/template.png"
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_clicks_template_center(self):
         """The center of the found template is clicked."""
@@ -112,13 +110,40 @@ class TestClickOnTemplate(unittest.TestCase):
         self.assertEqual(self.click_coords.call_count, 10)
         self.assertTrue(all(call_args == call(50, 60, SESSION, delay=0.1) for call_args in self.click_coords.call_args_list))
 
-    def test_single_click_by_default(self):
-        """Omitting clicks preserves the original single-click behavior."""
-        self.find_center.return_value = (True, (50, 60))
 
-        self.assertTrue(click_on_template("my_template", SESSION, delay=0.1))
+class TestClickLeftmostTemplate(unittest.TestCase):
+    """Test cases for the left-most occurrence template helper."""
 
-        self.assertEqual(self.click_coords.call_count, 1)
+    def setUp(self):
+        """Set up shared mocks."""
+        self.take_screenshot, self.get_template_path, self.find_multiple, self.click_coords, self.delete_screenshot = start_patches(
+            self,
+            "wosutil.tool.tasks.interactions.take_screenshot",
+            "wosutil.tool.tasks.interactions.get_template_path",
+            "wosutil.tool.tasks.interactions.find_multiple_templates",
+            "wosutil.tool.tasks.interactions.click_on_coordinates",
+            "wosutil.tool.tasks.interactions.delete_temp_screenshot",
+        )
+        self.take_screenshot.return_value = "/tmp/shot.png"
+        self.get_template_path.return_value = "/tmp/template.png"
+
+    def test_clicks_leftmost_match_center(self):
+        """The left-most match is clicked and the owned screenshot deleted."""
+        self.find_multiple.return_value = [(400, 100, 30, 30), (200, 100, 30, 30)]
+
+        self.assertTrue(click_leftmost_template(SESSION, "remove_hero", delay=1.0))
+
+        self.click_coords.assert_called_once_with(215, 115, SESSION, delay=1.0)
+        self.delete_screenshot.assert_called_once_with("/tmp/shot.png")
+
+    def test_returns_false_when_no_match(self):
+        """A screenshot without matches is cleaned up and reports failure."""
+        self.find_multiple.return_value = []
+
+        self.assertFalse(click_leftmost_template(SESSION, "remove_hero"))
+
+        self.click_coords.assert_not_called()
+        self.delete_screenshot.assert_called_once_with("/tmp/shot.png")
 
 
 class TestClickFirstFoundTemplate(unittest.TestCase):
@@ -126,14 +151,12 @@ class TestClickFirstFoundTemplate(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.interactions.take_screenshot"),
-            patch("wosutil.tool.tasks.interactions.click_on_template"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.take_screenshot, self.click_template = self.mocks
+        self.take_screenshot, self.click_template = start_patches(
+            self,
+            "wosutil.tool.tasks.interactions.take_screenshot",
+            "wosutil.tool.tasks.interactions.click_on_template",
+        )
         self.take_screenshot.return_value = "/tmp/shot.png"
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_returns_first_clicked_template(self):
         """The first matching template (with its gray flag) is clicked."""
@@ -187,30 +210,29 @@ class TestClickOnText(unittest.TestCase):
 
     def setUp(self):
         """Set up shared mocks."""
-        self.patchers = [
-            patch("wosutil.tool.tasks.interactions.take_screenshot"),
-            patch("wosutil.tool.tasks.interactions.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.interactions.find_text_center_on_screen"),
-            patch("wosutil.tool.tasks.interactions.click_on_coordinates"),
-        ]
-        self.mocks = [p.start() for p in self.patchers]
-        self.take_screenshot, self.delete_temp_screenshot, self.find_center, self.click_coords = self.mocks
+        self.take_screenshot, self.delete_temp_screenshot, self.find_center, self.click_coords = start_patches(
+            self,
+            "wosutil.tool.tasks.interactions.take_screenshot",
+            "wosutil.tool.tasks.interactions.delete_temp_screenshot",
+            "wosutil.tool.tasks.interactions.find_text_center_on_screen",
+            "wosutil.tool.tasks.interactions.click_on_coordinates",
+        )
         self.take_screenshot.return_value = "/tmp/shot.png"
-        self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def test_clicks_text_center(self):
-        """The center of the found text is clicked."""
-        self.find_center.return_value = (True, (50, 60))
-        self.assertTrue(click_on_text("Tundra Trek", SESSION, delay=1.5))
-        self.find_center.assert_called_once_with("/tmp/shot.png", "Tundra Trek", roi=None, session=SESSION, debug_label="click_text_Tundra Trek", last=False)
-        self.click_coords.assert_called_once_with(50, 60, SESSION, delay=1.5)
-
-    def test_clicks_lowest_occurrence_when_last(self):
-        """The last flag asks for the lowest occurrence of the text."""
-        self.find_center.return_value = (True, (10, 20))
-        self.assertTrue(click_on_text("Pet Adventure", SESSION, last=True))
-        self.find_center.assert_called_once_with("/tmp/shot.png", "Pet Adventure", roi=None, session=SESSION, debug_label="click_text_Pet Adventure", last=True)
-        self.click_coords.assert_called_once_with(10, 20, SESSION, delay=CLICK_DELAY)
+        """The found text center is clicked, choosing the lowest occurrence when requested."""
+        cases = [
+            ("Tundra Trek", False, 1.5, (50, 60)),
+            ("Pet Adventure", True, CLICK_DELAY, (10, 20)),
+        ]
+        for text, last, delay, center in cases:
+            with self.subTest(text=text, last=last):
+                self.find_center.reset_mock()
+                self.click_coords.reset_mock()
+                self.find_center.return_value = (True, center)
+                self.assertTrue(click_on_text(text, SESSION, delay=delay, last=last))
+                self.find_center.assert_called_once_with("/tmp/shot.png", text, roi=None, session=SESSION, debug_label=f"click_text_{text}", last=last)
+                self.click_coords.assert_called_once_with(center[0], center[1], SESSION, delay=delay)
 
     def test_returns_false_when_not_found(self):
         """No click happens when the text is not found."""
@@ -254,7 +276,6 @@ class TestClickOnText(unittest.TestCase):
         self.take_screenshot.assert_not_called()
         self.find_center.assert_not_called()
         self.click_coords.assert_not_called()
-
 
 
 if __name__ == "__main__":

@@ -41,6 +41,5 @@ class TestTurnOnAutojoin(unittest.TestCase):
         back_button.assert_not_called()
 
 
-
 if __name__ == "__main__":
     unittest.main()
