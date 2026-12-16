@@ -327,7 +327,7 @@ class TestInstanceWorker(ControllerTestCase):
             patch("wosutil.tool.tool_instances_controller.is_wos_installed", return_value=True),
             patch("wosutil.tool.tool_instances_controller.retry_operation", return_value=launch_result),
             patch("wosutil.tool.tool_instances_controller.sync_utc_time"),
-            patch("wosutil.tool.tasks.task_automation.reconcile_bear_trap_schedule", return_value=False),
+            patch("wosutil.tool.tasks.tasks.bear_trap.reconcile_bear_trap_schedule", return_value=False),
         )
 
     def test_idle_close_stops_the_emulator_without_requeue(self):
@@ -651,7 +651,7 @@ class TestSchedulePersistenceInWorker(ControllerTestCase):
             patch("wosutil.tool.tool_instances_controller.is_wos_installed", return_value=True),
             patch("wosutil.tool.tool_instances_controller.retry_operation", return_value=True),
             patch("wosutil.tool.tool_instances_controller.sync_utc_time"),
-            patch("wosutil.tool.tasks.task_automation.reconcile_bear_trap_schedule", return_value=False),
+            patch("wosutil.tool.tasks.tasks.bear_trap.reconcile_bear_trap_schedule", return_value=False),
         ):
             controller._run_instance(0)
 

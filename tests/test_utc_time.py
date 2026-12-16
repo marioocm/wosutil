@@ -4,12 +4,12 @@ import unittest
 from unittest.mock import patch
 
 from wosutil.emulator.image_utils import parse_utc_text
-from wosutil.tool.tasks.task_automation import (
+from wosutil.tool.tasks.task_model import TaskResult
+from wosutil.tool.tasks.tasks.daily import claim_vip_daily_rewards
+from wosutil.tool.tasks.tasks.pets import (
     _finish_pet_adventure_starts,
     claim_pet_adventure_ally_treasure,
-    claim_vip_daily_rewards,
 )
-from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.utc_time import (
     _TASK_LIST_POPUP_MAX_CLOSES,
     clear_cached_utc_times,
@@ -370,14 +370,14 @@ class TestTasksRescheduleToUtcMidnight(unittest.TestCase):
     def test_claim_pet_adventure_ally_treasure_returns_utc_midnight(self):
         """The ally treasure task reschedules to the next 00:00 UTC on success."""
         with (
-            patch("wosutil.tool.tasks.task_automation.go_pet_adventure", return_value=True),
-            patch("wosutil.tool.tasks.task_automation.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_automation.take_screenshot", return_value="shot.png"),
-            patch("wosutil.tool.tasks.task_automation.find_all_text_on_screen", return_value=[]),
-            patch("wosutil.tool.tasks.task_automation.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_automation.click_on_text", return_value=True),
-            patch("wosutil.tool.tasks.task_automation.press_android_back_button"),
-            patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight", return_value=43200.0),
+            patch("wosutil.tool.tasks.tasks.pets.go_pet_adventure", return_value=True),
+            patch("wosutil.tool.tasks.tasks.pets.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.pets.take_screenshot", return_value="shot.png"),
+            patch("wosutil.tool.tasks.tasks.pets.find_all_text_on_screen", return_value=[]),
+            patch("wosutil.tool.tasks.tasks.pets.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.pets.click_on_text", return_value=True),
+            patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=43200.0),
         ):
             result = claim_pet_adventure_ally_treasure(0)
         self.assertEqual(result, TaskResult(True, 43200.0))
@@ -385,30 +385,30 @@ class TestTasksRescheduleToUtcMidnight(unittest.TestCase):
     def test_claim_vip_daily_rewards_returns_utc_midnight(self):
         """The VIP daily rewards task reschedules to the next 00:00 UTC on success."""
         with (
-            patch("wosutil.tool.tasks.task_automation.ensure_city_screen", return_value=True),
-            patch("wosutil.tool.tasks.task_automation.click_on"),
-            patch("wosutil.tool.tasks.task_automation.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_automation.press_android_back_button"),
-            patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight", return_value=3600.0),
+            patch("wosutil.tool.tasks.tasks.daily.ensure_city_screen", return_value=True),
+            patch("wosutil.tool.tasks.tasks.daily.click_on"),
+            patch("wosutil.tool.tasks.tasks.daily.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.daily.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=3600.0),
         ):
             result = claim_vip_daily_rewards(0)
         self.assertEqual(result, TaskResult(True, 3600.0))
 
     def test_pet_adventure_no_attempts_returns_utc_midnight(self):
         """Exhausted daily chest attempts reschedule to the next 00:00 UTC."""
-        with patch("wosutil.tool.tasks.task_automation.press_android_back_button"), patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight", return_value=7777.0):
+        with patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"), patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=7777.0):
             result = _finish_pet_adventure_starts(0, "no_attempts")
         self.assertEqual(result, TaskResult(True, 7777.0))
 
     def test_pet_adventure_failed_keeps_default_reschedule(self):
         """A failed chest start keeps the default 5h reschedule."""
-        with patch("wosutil.tool.tasks.task_automation.press_android_back_button"):
+        with patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"):
             result = _finish_pet_adventure_starts(0, "failed")
         self.assertEqual(result, TaskResult(False, 5 * 60 * 60))
 
     def test_pet_adventure_done_keeps_default_reschedule(self):
         """A clean start keeps the default 5h reschedule (filling chests)."""
-        with patch("wosutil.tool.tasks.task_automation.press_android_back_button"):
+        with patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"):
             result = _finish_pet_adventure_starts(0, "done")
         self.assertEqual(result, TaskResult(True, 5 * 60 * 60))
 

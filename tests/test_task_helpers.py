@@ -13,6 +13,7 @@ from wosutil.config import (
     INTEL_EXECUTE_ALL_WAIT_SECONDS,
     SCREEN_CHECK_THRESHOLD,
 )
+from wosutil.tool.tasks.interactions import click_first_found_template, click_on_template, click_on_text
 from wosutil.tool.tasks.navigation import (
     SIDEMENU_SCROLL_DURATION_MS,
     SIDEMENU_SCROLL_END,
@@ -21,10 +22,7 @@ from wosutil.tool.tasks.navigation import (
     WORLD_MAP_SEARCH_SCROLL_DURATION_MS,
     WORLD_MAP_SEARCH_SCROLL_END,
     WORLD_MAP_SEARCH_SCROLL_START,
-    click_first_found_template,
     click_on_sidemenu_text,
-    click_on_template,
-    click_on_text,
     ensure_hero_recruit_screen,
     go_alliance_tab,
     go_hero_recruit_screen,
@@ -38,24 +36,28 @@ from wosutil.tool.tasks.navigation import (
     is_game_on_hero_recruit_screen,
     is_game_on_screen,
 )
-from wosutil.tool.tasks.task_helpers import (
+from wosutil.tool.tasks.tasks.bear_trap import (
     BEAR_RALLY_MARGIN_SECONDS,
     BEAR_RALLY_RETRY_SECONDS,
     BEAR_TRAP_OWN_RALLY_PREP_SECONDS,
-    KILL_BEAST_MARCH_POSITIONS,
-    KILL_BEAST_MARCH_SCROLL_END,
-    KILL_BEAST_MARCH_SCROLL_START,
-    _click_intel_template,
     _pick_valid_rally,
-    _read_execute_all_button,
     _read_join_rally_buttons,
     _read_rally_countdowns,
     call_bear_rally,
-    execute_all_intel_missions,
-    gather_tile,
     join_bear_rally,
-    kill_beast,
+)
+from wosutil.tool.tasks.tasks.intel import (
+    _click_intel_template,
+    _read_execute_all_button,
+    execute_all_intel_missions,
     kill_intel_beast,
+)
+from wosutil.tool.tasks.tasks.march import (
+    KILL_BEAST_MARCH_POSITIONS,
+    KILL_BEAST_MARCH_SCROLL_END,
+    KILL_BEAST_MARCH_SCROLL_START,
+    gather_tile,
+    kill_beast,
     send_march,
 )
 
@@ -66,13 +68,13 @@ class TestKillBeast(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.scroll_screen"),
-            patch("wosutil.tool.tasks.task_helpers.read_screen_time"),
-            patch("wosutil.tool.tasks.task_helpers.is_game_on_screen"),
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers.find_text_center_on_screen"),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.march.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.march.scroll_screen"),
+            patch("wosutil.tool.tasks.tasks.march.read_screen_time"),
+            patch("wosutil.tool.tasks.tasks.march.is_game_on_screen"),
+            patch("wosutil.tool.tasks.tasks.march.take_screenshot"),
+            patch("wosutil.tool.tasks.tasks.march.find_text_center_on_screen"),
+            patch("wosutil.tool.tasks.tasks.march.delete_temp_screenshot"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
@@ -90,7 +92,7 @@ class TestKillBeast(unittest.TestCase):
         self.addCleanup(lambda: [p.stop() for p in self.patchers])
 
     def _run_kill_beast(self, march=8, timer=100):
-        with patch("wosutil.tool.tasks.task_helpers.get_kill_beast_march", return_value=march):
+        with patch("wosutil.tool.tasks.tasks.march.get_kill_beast_march", return_value=march):
             self.read_screen_time.return_value = timer
             return kill_beast(0)
 
@@ -173,13 +175,13 @@ class TestSendMarch(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers.read_screen_time"),
-            patch("wosutil.tool.tasks.task_helpers.is_game_on_screen"),
-            patch("wosutil.tool.tasks.task_helpers.find_text_center_on_screen"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers.get_roi"),
+            patch("wosutil.tool.tasks.tasks.march.take_screenshot"),
+            patch("wosutil.tool.tasks.tasks.march.read_screen_time"),
+            patch("wosutil.tool.tasks.tasks.march.is_game_on_screen"),
+            patch("wosutil.tool.tasks.tasks.march.find_text_center_on_screen"),
+            patch("wosutil.tool.tasks.tasks.march.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.march.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.march.get_roi"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
@@ -273,21 +275,21 @@ class TestGatherTile(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.go_worldmap_search"),
-            patch("wosutil.tool.tasks.navigation.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.get_roi"),
-            patch("wosutil.tool.tasks.navigation.get_roi"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_text"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_template"),
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot"),
-            patch("wosutil.tool.tasks.navigation.take_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.navigation.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.navigation.get_template_path"),
-            patch("wosutil.tool.tasks.navigation.find_multiple_templates"),
-            patch("wosutil.tool.tasks.task_helpers.find_text_on_screen"),
-            patch("wosutil.tool.tasks.task_helpers.read_screen_time"),
-            patch("wosutil.tool.tasks.task_helpers.send_march"),
+            patch("wosutil.tool.tasks.tasks.march.go_worldmap_search"),
+            patch("wosutil.tool.tasks.interactions.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.march.get_roi"),
+            patch("wosutil.tool.tasks.interactions.get_roi"),
+            patch("wosutil.tool.tasks.tasks.march.click_on_text"),
+            patch("wosutil.tool.tasks.tasks.march.click_on_template"),
+            patch("wosutil.tool.tasks.tasks.march.take_screenshot"),
+            patch("wosutil.tool.tasks.interactions.take_screenshot"),
+            patch("wosutil.tool.tasks.tasks.march.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.interactions.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.interactions.get_template_path"),
+            patch("wosutil.tool.tasks.interactions.find_multiple_templates"),
+            patch("wosutil.tool.tasks.tasks.march.find_text_on_screen"),
+            patch("wosutil.tool.tasks.tasks.march.read_screen_time"),
+            patch("wosutil.tool.tasks.tasks.march.send_march"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
@@ -727,10 +729,10 @@ class TestClickOnTemplate(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.navigation.take_screenshot"),
-            patch("wosutil.tool.tasks.navigation.get_template_path"),
-            patch("wosutil.tool.tasks.navigation.find_template_center_on_screen"),
-            patch("wosutil.tool.tasks.navigation.click_on_coordinates"),
+            patch("wosutil.tool.tasks.interactions.take_screenshot"),
+            patch("wosutil.tool.tasks.interactions.get_template_path"),
+            patch("wosutil.tool.tasks.interactions.find_template_center_on_screen"),
+            patch("wosutil.tool.tasks.interactions.click_on_coordinates"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.take_screenshot, self.get_template_path, self.find_center, self.click_coords = self.mocks
@@ -786,7 +788,7 @@ class TestClickOnTemplate(unittest.TestCase):
     def test_resolves_roi_name(self):
         """An ROI name is resolved via get_roi before searching."""
         self.find_center.return_value = (True, (10, 20))
-        with patch("wosutil.tool.tasks.navigation.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
+        with patch("wosutil.tool.tasks.interactions.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
             self.assertTrue(click_on_template("my_template", 0, roi="my_roi"))
         get_roi.assert_called_once_with("my_roi")
         self.find_center.assert_called_once()
@@ -796,7 +798,7 @@ class TestClickOnTemplate(unittest.TestCase):
 
     def test_returns_false_when_roi_name_missing(self):
         """A missing ROI name fails without taking a screenshot."""
-        with patch("wosutil.tool.tasks.navigation.get_roi", return_value=None):
+        with patch("wosutil.tool.tasks.interactions.get_roi", return_value=None):
             self.assertFalse(click_on_template("my_template", 0, roi="missing_roi"))
         self.take_screenshot.assert_not_called()
         self.find_center.assert_not_called()
@@ -835,13 +837,13 @@ class TestClickIntelTemplate(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers.is_game_on_screen"),
-            patch("wosutil.tool.tasks.task_helpers.ensure_intel_screen"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_template"),
-            patch("wosutil.tool.tasks.task_helpers.click_first_found_template"),
-            patch("wosutil.tool.tasks.task_helpers.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.intel.take_screenshot"),
+            patch("wosutil.tool.tasks.tasks.intel.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.intel.is_game_on_screen"),
+            patch("wosutil.tool.tasks.tasks.intel.ensure_intel_screen"),
+            patch("wosutil.tool.tasks.tasks.intel.click_on_template"),
+            patch("wosutil.tool.tasks.tasks.intel.click_first_found_template"),
+            patch("wosutil.tool.tasks.tasks.intel.press_android_back_button"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
@@ -895,9 +897,9 @@ class TestReadExecuteAllButton(unittest.TestCase):
     def test_reads_mission_count_and_center(self):
         """The (N) mission counter and the label center are returned."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.get_roi", return_value=(0, 0, 720, 282)),
+            patch("wosutil.tool.tasks.tasks.intel.get_roi", return_value=(0, 0, 720, 282)),
             patch(
-                "wosutil.tool.tasks.task_helpers.read_text_lines_on_screen",
+                "wosutil.tool.tasks.tasks.intel.read_text_lines_on_screen",
                 return_value=[("Execute All (8)", (100, 100, 120, 20)), ("Claim All (0)", (400, 100, 120, 20))],
             ) as read_lines,
         ):
@@ -910,9 +912,9 @@ class TestReadExecuteAllButton(unittest.TestCase):
     def test_reads_zero_missions(self):
         """A disabled button with no missions reports a zero count."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.get_roi", return_value=(0, 0, 720, 282)),
+            patch("wosutil.tool.tasks.tasks.intel.get_roi", return_value=(0, 0, 720, 282)),
             patch(
-                "wosutil.tool.tasks.task_helpers.read_text_lines_on_screen",
+                "wosutil.tool.tasks.tasks.intel.read_text_lines_on_screen",
                 return_value=[("Execute All (0)", (100, 100, 120, 20))],
             ),
         ):
@@ -924,9 +926,9 @@ class TestReadExecuteAllButton(unittest.TestCase):
     def test_falls_back_to_the_label_when_the_count_is_unreadable(self):
         """A recognizable label is clicked even if the counter OCR fails."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.get_roi", return_value=(0, 0, 720, 282)),
-            patch("wosutil.tool.tasks.task_helpers.read_text_lines_on_screen", return_value=[("Claim All (0)", (400, 100, 120, 20))]),
-            patch("wosutil.tool.tasks.task_helpers.find_text_on_screen", return_value=(True, (100, 100, 120, 20))) as find_text,
+            patch("wosutil.tool.tasks.tasks.intel.get_roi", return_value=(0, 0, 720, 282)),
+            patch("wosutil.tool.tasks.tasks.intel.read_text_lines_on_screen", return_value=[("Claim All (0)", (400, 100, 120, 20))]),
+            patch("wosutil.tool.tasks.tasks.intel.find_text_on_screen", return_value=(True, (100, 100, 120, 20))) as find_text,
         ):
             missions, center = _read_execute_all_button("/tmp/shot.png")
 
@@ -937,9 +939,9 @@ class TestReadExecuteAllButton(unittest.TestCase):
     def test_returns_none_when_the_button_is_missing(self):
         """No label and no counter means the button is not on screen."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.get_roi", return_value=(0, 0, 720, 282)),
-            patch("wosutil.tool.tasks.task_helpers.read_text_lines_on_screen", return_value=[]),
-            patch("wosutil.tool.tasks.task_helpers.find_text_on_screen", return_value=(False, None)),
+            patch("wosutil.tool.tasks.tasks.intel.get_roi", return_value=(0, 0, 720, 282)),
+            patch("wosutil.tool.tasks.tasks.intel.read_text_lines_on_screen", return_value=[]),
+            patch("wosutil.tool.tasks.tasks.intel.find_text_on_screen", return_value=(False, None)),
         ):
             self.assertEqual(_read_execute_all_button("/tmp/shot.png"), (None, None))
 
@@ -950,11 +952,11 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
     def test_executes_and_claims_when_missions_are_available(self):
         """The button is clicked, then the new rewards are claimed."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot", side_effect=["/tmp/shot1.png", "/tmp/shot2.png"]) as take_screenshot,
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot") as delete_screenshot,
-            patch("wosutil.tool.tasks.task_helpers._claim_intel_rewards", side_effect=["/tmp/shot1.png", "/tmp/shot2.png"]) as claim_rewards,
-            patch("wosutil.tool.tasks.task_helpers._read_execute_all_button", side_effect=[(8, (100, 200)), (0, (100, 200))]) as read_button,
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates") as click,
+            patch("wosutil.tool.tasks.tasks.intel.take_screenshot", side_effect=["/tmp/shot1.png", "/tmp/shot2.png"]) as take_screenshot,
+            patch("wosutil.tool.tasks.tasks.intel.delete_temp_screenshot") as delete_screenshot,
+            patch("wosutil.tool.tasks.tasks.intel._claim_intel_rewards", side_effect=["/tmp/shot1.png", "/tmp/shot2.png"]) as claim_rewards,
+            patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", side_effect=[(8, (100, 200)), (0, (100, 200))]) as read_button,
+            patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
             result = execute_all_intel_missions(0)
 
@@ -968,11 +970,11 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
     def test_repeats_after_claiming_more_missions(self):
         """A claim that reveals more missions triggers another Execute All round."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot", side_effect=["/tmp/shot1.png", "/tmp/shot2.png", "/tmp/shot3.png"]) as take_screenshot,
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers._claim_intel_rewards", side_effect=["/tmp/shot1.png", "/tmp/shot2.png", "/tmp/shot3.png"]) as claim_rewards,
-            patch("wosutil.tool.tasks.task_helpers._read_execute_all_button", side_effect=[(8, (100, 200)), (5, (300, 400)), (0, (300, 400))]),
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates") as click,
+            patch("wosutil.tool.tasks.tasks.intel.take_screenshot", side_effect=["/tmp/shot1.png", "/tmp/shot2.png", "/tmp/shot3.png"]) as take_screenshot,
+            patch("wosutil.tool.tasks.tasks.intel.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.intel._claim_intel_rewards", side_effect=["/tmp/shot1.png", "/tmp/shot2.png", "/tmp/shot3.png"]) as claim_rewards,
+            patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", side_effect=[(8, (100, 200)), (5, (300, 400)), (0, (300, 400))]),
+            patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
             result = execute_all_intel_missions(0)
 
@@ -985,11 +987,11 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
         """An always-available button cannot keep the task looping forever."""
         shots = [f"/tmp/shot{i}.png" for i in range(INTEL_EXECUTE_ALL_MAX_ROUNDS + 1)]
         with (
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot", side_effect=shots),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers._claim_intel_rewards", side_effect=shots),
-            patch("wosutil.tool.tasks.task_helpers._read_execute_all_button", return_value=(8, (100, 200))),
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates") as click,
+            patch("wosutil.tool.tasks.tasks.intel.take_screenshot", side_effect=shots),
+            patch("wosutil.tool.tasks.tasks.intel.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.intel._claim_intel_rewards", side_effect=shots),
+            patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", return_value=(8, (100, 200))),
+            patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
             result = execute_all_intel_missions(0)
 
@@ -999,11 +1001,11 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
     def test_skips_the_click_when_there_are_no_missions(self):
         """A zero mission count only claims and reschedules."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers._claim_intel_rewards", return_value="/tmp/shot.png") as claim_rewards,
-            patch("wosutil.tool.tasks.task_helpers._read_execute_all_button", return_value=(0, (100, 200))),
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates") as click,
+            patch("wosutil.tool.tasks.tasks.intel.take_screenshot", return_value="/tmp/shot.png"),
+            patch("wosutil.tool.tasks.tasks.intel.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.intel._claim_intel_rewards", return_value="/tmp/shot.png") as claim_rewards,
+            patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", return_value=(0, (100, 200))),
+            patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
             result = execute_all_intel_missions(0)
 
@@ -1014,11 +1016,11 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
     def test_skips_the_click_when_the_button_is_missing(self):
         """A missing Execute All button only claims and reschedules."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers._claim_intel_rewards", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.task_helpers._read_execute_all_button", return_value=(None, None)),
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates") as click,
+            patch("wosutil.tool.tasks.tasks.intel.take_screenshot", return_value="/tmp/shot.png"),
+            patch("wosutil.tool.tasks.tasks.intel.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.intel._claim_intel_rewards", return_value="/tmp/shot.png"),
+            patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", return_value=(None, None)),
+            patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
             result = execute_all_intel_missions(0)
 
@@ -1028,10 +1030,10 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
     def test_returns_false_when_the_intel_screen_cannot_be_reached(self):
         """A failed claim/navigation aborts the flow without reading the button."""
         with (
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers._claim_intel_rewards", return_value=None),
-            patch("wosutil.tool.tasks.task_helpers._read_execute_all_button") as read_button,
+            patch("wosutil.tool.tasks.tasks.intel.take_screenshot", return_value="/tmp/shot.png"),
+            patch("wosutil.tool.tasks.tasks.intel.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.intel._claim_intel_rewards", return_value=None),
+            patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button") as read_button,
         ):
             result = execute_all_intel_missions(0)
 
@@ -1045,8 +1047,8 @@ class TestClickFirstFoundTemplate(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.navigation.take_screenshot"),
-            patch("wosutil.tool.tasks.navigation.click_on_template"),
+            patch("wosutil.tool.tasks.interactions.take_screenshot"),
+            patch("wosutil.tool.tasks.interactions.click_on_template"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.take_screenshot, self.click_template = self.mocks
@@ -1086,7 +1088,7 @@ class TestClickFirstFoundTemplate(unittest.TestCase):
     def test_resolves_roi_name(self):
         """An ROI name is resolved once and the tuple is forwarded."""
         self.click_template.side_effect = [True]
-        with patch("wosutil.tool.tasks.navigation.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
+        with patch("wosutil.tool.tasks.interactions.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
             result = click_first_found_template(0, ["a"], roi="my_roi")
         self.assertEqual(result, "a")
         get_roi.assert_called_once_with("my_roi")
@@ -1094,7 +1096,7 @@ class TestClickFirstFoundTemplate(unittest.TestCase):
 
     def test_returns_none_when_roi_name_missing(self):
         """A missing ROI name fails without taking a screenshot."""
-        with patch("wosutil.tool.tasks.navigation.get_roi", return_value=None):
+        with patch("wosutil.tool.tasks.interactions.get_roi", return_value=None):
             self.assertIsNone(click_first_found_template(0, ["a"], roi="missing_roi"))
         self.take_screenshot.assert_not_called()
         self.click_template.assert_not_called()
@@ -1106,10 +1108,10 @@ class TestClickOnText(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.navigation.take_screenshot"),
-            patch("wosutil.tool.tasks.navigation.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.navigation.find_text_center_on_screen"),
-            patch("wosutil.tool.tasks.navigation.click_on_coordinates"),
+            patch("wosutil.tool.tasks.interactions.take_screenshot"),
+            patch("wosutil.tool.tasks.interactions.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.interactions.find_text_center_on_screen"),
+            patch("wosutil.tool.tasks.interactions.click_on_coordinates"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.take_screenshot, self.delete_temp_screenshot, self.find_center, self.click_coords = self.mocks
@@ -1159,7 +1161,7 @@ class TestClickOnText(unittest.TestCase):
     def test_resolves_roi_name(self):
         """An ROI name is resolved via get_roi before searching."""
         self.find_center.return_value = (True, (10, 20))
-        with patch("wosutil.tool.tasks.navigation.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
+        with patch("wosutil.tool.tasks.interactions.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
             self.assertTrue(click_on_text("City", 0, roi="my_roi"))
         get_roi.assert_called_once_with("my_roi")
         self.find_center.assert_called_once_with("/tmp/shot.png", "City", roi=(1, 2, 3, 4), instance_index=0, debug_label="click_text_City", last=False)
@@ -1167,7 +1169,7 @@ class TestClickOnText(unittest.TestCase):
 
     def test_returns_false_when_roi_name_missing(self):
         """A missing ROI name fails without taking a screenshot."""
-        with patch("wosutil.tool.tasks.navigation.get_roi", return_value=None):
+        with patch("wosutil.tool.tasks.interactions.get_roi", return_value=None):
             self.assertFalse(click_on_text("City", 0, roi="missing_roi"))
         self.take_screenshot.assert_not_called()
         self.find_center.assert_not_called()
@@ -1259,12 +1261,12 @@ class TestKillIntelBeast(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers._click_intel_template"),
-            patch("wosutil.tool.tasks.task_helpers.kill_beast"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_template"),
-            patch("wosutil.tool.tasks.task_helpers.get_roi"),
-            patch("wosutil.tool.tasks.task_helpers.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.intel._click_intel_template"),
+            patch("wosutil.tool.tasks.tasks.intel.kill_beast"),
+            patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.intel.click_on_template"),
+            patch("wosutil.tool.tasks.tasks.intel.get_roi"),
+            patch("wosutil.tool.tasks.tasks.intel.press_android_back_button"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
@@ -1401,7 +1403,7 @@ class TestReadRallyHelpers(unittest.TestCase):
             ("ion Toby", (393, 267, 94, 25)),
             ("Rallying: 00:03:30", (479, 615, 203, 25)),
         ]
-        with patch("wosutil.tool.tasks.task_helpers.get_roi", return_value=roi), patch("wosutil.tool.tasks.task_helpers.read_text_lines_on_screen", return_value=lines) as mock_read:
+        with patch("wosutil.tool.tasks.tasks.bear_trap.get_roi", return_value=roi), patch("wosutil.tool.tasks.tasks.bear_trap.read_text_lines_on_screen", return_value=lines) as mock_read:
             countdowns = _read_rally_countdowns("/tmp/shot.png")
 
         self.assertEqual(countdowns, [(156, (479, 208, 203, 25)), (210, (479, 615, 203, 25))])
@@ -1412,9 +1414,9 @@ class TestReadRallyHelpers(unittest.TestCase):
         roi = (393, 173, 323, 817)
         boxes = [(617, 778, 48, 44), (617, 371, 48, 44)]
         with (
-            patch("wosutil.tool.tasks.task_helpers.get_roi", return_value=roi),
-            patch("wosutil.tool.tasks.task_helpers.get_template_path", return_value="/tmp/join.png"),
-            patch("wosutil.tool.tasks.task_helpers.find_multiple_templates", return_value=boxes) as mock_find,
+            patch("wosutil.tool.tasks.tasks.bear_trap.get_roi", return_value=roi),
+            patch("wosutil.tool.tasks.tasks.bear_trap.get_template_path", return_value="/tmp/join.png"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.find_multiple_templates", return_value=boxes) as mock_find,
         ):
             buttons = _read_join_rally_buttons("/tmp/shot.png")
 
@@ -1509,16 +1511,16 @@ class TestJoinBearRally(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.go_rally_tab", return_value=True),
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot", return_value="/tmp/shot.png"),
-            patch("wosutil.tool.tasks.task_helpers.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers._read_rally_countdowns"),
-            patch("wosutil.tool.tasks.task_helpers._read_join_rally_buttons"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.select_march"),
-            patch("wosutil.tool.tasks.task_helpers.send_march", return_value=60),
-            patch("wosutil.tool.tasks.task_helpers.press_android_back_button"),
-            patch("wosutil.tool.tasks.task_helpers.time.sleep"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.go_rally_tab", return_value=True),
+            patch("wosutil.tool.tasks.tasks.bear_trap.take_screenshot", return_value="/tmp/shot.png"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.bear_trap._read_rally_countdowns"),
+            patch("wosutil.tool.tasks.tasks.bear_trap._read_join_rally_buttons"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.select_march"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.send_march", return_value=60),
+            patch("wosutil.tool.tasks.tasks.bear_trap.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.time.sleep"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
@@ -1539,7 +1541,7 @@ class TestJoinBearRally(unittest.TestCase):
 
     def test_joins_valid_rally_and_returns_timer_plus_margin(self):
         """A valid rally is joined with the given march and the cooldown is returned."""
-        with patch("wosutil.tool.tasks.task_helpers.time.time", return_value=1000.0):
+        with patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=1000.0):
             result = join_bear_rally(0, 5)
 
         self.assertEqual(result, 156 + BEAR_RALLY_MARGIN_SECONDS)
@@ -1554,7 +1556,7 @@ class TestJoinBearRally(unittest.TestCase):
     def test_retries_when_no_valid_rally(self):
         """Without a valid rally the panel is closed and it retries after the wait."""
         self.read_countdowns.side_effect = [[], [(156, (479, 208, 203, 25))]]
-        with patch("wosutil.tool.tasks.task_helpers.time.time", return_value=1000.0):
+        with patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=1000.0):
             result = join_bear_rally(0, 3)
 
         self.assertEqual(result, 156 + BEAR_RALLY_MARGIN_SECONDS)
@@ -1568,7 +1570,7 @@ class TestJoinBearRally(unittest.TestCase):
     def test_returns_none_when_no_troops(self):
         """When send_march reports no troops the join is skipped."""
         self.send_march.return_value = False
-        with patch("wosutil.tool.tasks.task_helpers.time.time", return_value=1000.0):
+        with patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=1000.0):
             result = join_bear_rally(0, 3)
 
         self.assertIsNone(result)
@@ -1578,7 +1580,7 @@ class TestJoinBearRally(unittest.TestCase):
     def test_retries_when_send_march_screen_not_confirmed(self):
         """When the Deploy screen never opens the join is retried, not counted as sent."""
         self.send_march.side_effect = [None, 60]
-        with patch("wosutil.tool.tasks.task_helpers.time.time", return_value=1000.0):
+        with patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=1000.0):
             result = join_bear_rally(0, 3)
 
         self.assertEqual(result, 156 + BEAR_RALLY_MARGIN_SECONDS)
@@ -1596,13 +1598,13 @@ class TestCallBearRally(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.ensure_world_screen", return_value=True),
-            patch("wosutil.tool.tasks.task_helpers.click_on_template", return_value=True),
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.select_march"),
-            patch("wosutil.tool.tasks.task_helpers.send_march", return_value=60),
-            patch("wosutil.tool.tasks.task_helpers.press_android_back_button"),
-            patch("wosutil.tool.tasks.task_helpers.get_bear_rally_call_march", return_value=4),
+            patch("wosutil.tool.tasks.tasks.bear_trap.ensure_world_screen", return_value=True),
+            patch("wosutil.tool.tasks.tasks.bear_trap.click_on_template", return_value=True),
+            patch("wosutil.tool.tasks.tasks.bear_trap.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.select_march"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.send_march", return_value=60),
+            patch("wosutil.tool.tasks.tasks.bear_trap.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.bear_trap.get_bear_rally_call_march", return_value=4),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (

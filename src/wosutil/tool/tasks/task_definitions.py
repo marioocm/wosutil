@@ -4,30 +4,31 @@ Provides metadata and configuration for all available automation tasks.
 """
 
 from wosutil.preferences import get_task_priorities
-from wosutil.tool.tasks.task_automation import (
-    BEAR_TRAP_SCHEDULE_RETRY_SECONDS,
-    activate_daily_pet_skills,
+from wosutil.tool.tasks.task_model import TaskSpec
+from wosutil.tool.tasks.tasks.alliance import (
     claim_alliance_chests,
+    claim_triumph,
+    donate_to_alliance_tech,
+    turn_on_autojoin,
+)
+from wosutil.tool.tasks.tasks.bear_trap import BEAR_TRAP_SCHEDULE_RETRY_SECONDS, play_bear_trap
+from wosutil.tool.tasks.tasks.daily import (
     claim_idle_income,
     claim_island_idle,
     claim_mail,
-    claim_mystery_shop,
-    claim_nomadic_shop_rss_and_vip,
-    claim_pet_adventure_ally_treasure,
     claim_recruit_hero_free_chest,
     claim_storehouse_stamina,
-    claim_triumph,
-    claim_tundra_trek_supplies,
     claim_vip_daily_rewards,
-    do_intel_missions,
-    donate_to_alliance_tech,
-    play_bear_trap,
-    send_pet_adventure_chests,
-    start_tundra_trek_idle,
-    train_troops,
-    turn_on_autojoin,
 )
-from wosutil.tool.tasks.task_model import TaskSpec
+from wosutil.tool.tasks.tasks.intel import do_intel_missions
+from wosutil.tool.tasks.tasks.pets import (
+    activate_daily_pet_skills,
+    claim_pet_adventure_ally_treasure,
+    send_pet_adventure_chests,
+)
+from wosutil.tool.tasks.tasks.shops import claim_mystery_shop, claim_nomadic_shop_rss_and_vip
+from wosutil.tool.tasks.tasks.troops import train_troops
+from wosutil.tool.tasks.tasks.tundra import claim_tundra_trek_supplies, start_tundra_trek_idle
 
 
 def get_task_definitions() -> dict[str, TaskSpec]:

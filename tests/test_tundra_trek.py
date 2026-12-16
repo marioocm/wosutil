@@ -3,8 +3,8 @@
 import unittest
 from unittest.mock import patch
 
-from wosutil.tool.tasks.task_automation import start_tundra_trek_idle
 from wosutil.tool.tasks.task_model import TaskResult
+from wosutil.tool.tasks.tasks.tundra import start_tundra_trek_idle
 
 
 class TestStartTundraTrekIdle(unittest.TestCase):
@@ -13,10 +13,10 @@ class TestStartTundraTrekIdle(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_automation.go_tundra_trek"),
-            patch("wosutil.tool.tasks.task_automation.end_tundra_trek_idle_if_active"),
-            patch("wosutil.tool.tasks.task_automation.click_on_text"),
-            patch("wosutil.tool.tasks.task_automation.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.tundra.go_tundra_trek"),
+            patch("wosutil.tool.tasks.tasks.tundra.end_tundra_trek_idle_if_active"),
+            patch("wosutil.tool.tasks.tasks.tundra.click_on_text"),
+            patch("wosutil.tool.tasks.tasks.tundra.click_on_coordinates"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.go_tundra_trek, self.end_idle, self.click_text, self.click_coords = self.mocks
