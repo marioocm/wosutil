@@ -139,3 +139,29 @@ class ServiceTestCase(unittest.TestCase):
             result = service.set_emulator("ldplayer")
         self.assertFalse(result.ok)
         create_backend.assert_not_called()
+
+    def test_set_emulator_switches_runtime_backend_and_refreshes_instances(self):
+        """Switching emulator updates the controller runtime and reloads instances from the new backend."""
+        service = self._make_service()
+        new_backend = FakeBackend(instances=[{"index": 0, "name": "LD-0"}])
+        paths = {"ldplayer": {"base_path": "F:/LDPlayer"}}
+        with (
+            patch("wosutil.app.service.create_backend", return_value=new_backend) as create_backend,
+            patch("wosutil.app.service.save_emulator") as save_emulator,
+            patch("wosutil.app.service.save_instance_cache") as save_cache,
+            patch("wosutil.app.service.get_emulator_paths", return_value=paths),
+            patch("wosutil.app.service.detect_installed_emulators", return_value=["ldplayer"]),
+            patch("wosutil.app.service.platform_emulator_codes", return_value=("ldplayer",)),
+        ):
+            result = service.set_emulator("ldplayer")
+            snapshot = service.snapshot()
+
+        self.assertTrue(result.ok)
+        self.assertIs(service._controller.runtime.backend, new_backend)
+        save_emulator.assert_called_once_with("ldplayer")
+        self.assertEqual(create_backend.call_args.args[0], "ldplayer")
+        self.assertEqual(create_backend.call_args.kwargs["emulator_paths"], paths)
+        save_cache.assert_called_once_with(new_backend.instances)
+        self.assertEqual(snapshot["emulator"], "ldplayer")
+        self.assertEqual([row["name"] for row in snapshot["instances"]], ["LD-0"])
+        self.assertEqual([option["code"] for option in snapshot["emulator_options"]], ["ldplayer"])
