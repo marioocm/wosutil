@@ -3,11 +3,10 @@
 import unittest
 from unittest.mock import patch
 
-from wosutil.tool.tasks.task_automation import claim_mystery_shop, claim_nomadic_shop_rss_and_vip
 from wosutil.tool.tasks.task_model import TaskResult
+from wosutil.tool.tasks.tasks.shops import claim_mystery_shop, claim_nomadic_shop_rss_and_vip
 
 DEFAULT = 10 * 60 * 60
-ROI_SHOP_TABS = (0, 1195, 719, 85)
 
 
 class TestClaimNomadicShop(unittest.TestCase):
@@ -16,22 +15,20 @@ class TestClaimNomadicShop(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_automation.go_shop"),
-            patch("wosutil.tool.tasks.task_automation.get_roi"),
-            patch("wosutil.tool.tasks.task_automation.click_on_text"),
-            patch("wosutil.tool.tasks.task_automation.take_screenshot"),
-            patch("wosutil.tool.tasks.task_automation.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_automation.get_template_path"),
-            patch("wosutil.tool.tasks.task_automation.find_template_center_on_screen"),
-            patch("wosutil.tool.tasks.task_automation.click_on_template"),
-            patch("wosutil.tool.tasks.task_automation.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight"),
-            patch("wosutil.tool.tasks.task_automation.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.shops.go_shop"),
+            patch("wosutil.tool.tasks.tasks.shops.click_on_text"),
+            patch("wosutil.tool.tasks.tasks.shops.take_screenshot"),
+            patch("wosutil.tool.tasks.tasks.shops.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.shops.get_template_path"),
+            patch("wosutil.tool.tasks.tasks.shops.find_template_center_on_screen"),
+            patch("wosutil.tool.tasks.tasks.shops.click_on_template"),
+            patch("wosutil.tool.tasks.tasks.shops.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight"),
+            patch("wosutil.tool.tasks.tasks.shops.press_android_back_button"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
             self.go_shop,
-            self.get_roi,
             self.click_text,
             self.take_screenshot,
             self.delete_temp_screenshot,
@@ -43,7 +40,6 @@ class TestClaimNomadicShop(unittest.TestCase):
             self.back_press,
         ) = self.mocks
         self.go_shop.return_value = True
-        self.get_roi.return_value = ROI_SHOP_TABS
         self.click_text.return_value = True
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.get_template_path.return_value = "/tmp/template.png"
@@ -71,23 +67,21 @@ class TestClaimMysteryShop(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_automation.go_shop"),
-            patch("wosutil.tool.tasks.task_automation.get_roi"),
-            patch("wosutil.tool.tasks.task_automation.click_on_text"),
-            patch("wosutil.tool.tasks.task_automation.get_mystery_shop_level"),
-            patch("wosutil.tool.tasks.task_automation.take_screenshot"),
-            patch("wosutil.tool.tasks.task_automation.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_automation.get_template_path"),
-            patch("wosutil.tool.tasks.task_automation.find_template_center_on_screen"),
-            patch("wosutil.tool.tasks.task_automation.click_on_template"),
-            patch("wosutil.tool.tasks.task_automation.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight"),
-            patch("wosutil.tool.tasks.task_automation.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.shops.go_shop"),
+            patch("wosutil.tool.tasks.tasks.shops.click_on_text"),
+            patch("wosutil.tool.tasks.tasks.shops.get_mystery_shop_level"),
+            patch("wosutil.tool.tasks.tasks.shops.take_screenshot"),
+            patch("wosutil.tool.tasks.tasks.shops.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.shops.get_template_path"),
+            patch("wosutil.tool.tasks.tasks.shops.find_template_center_on_screen"),
+            patch("wosutil.tool.tasks.tasks.shops.click_on_template"),
+            patch("wosutil.tool.tasks.tasks.shops.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight"),
+            patch("wosutil.tool.tasks.tasks.shops.press_android_back_button"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
             self.go_shop,
-            self.get_roi,
             self.click_text,
             self.get_shop_level,
             self.take_screenshot,
@@ -100,7 +94,6 @@ class TestClaimMysteryShop(unittest.TestCase):
             self.back_press,
         ) = self.mocks
         self.go_shop.return_value = True
-        self.get_roi.return_value = ROI_SHOP_TABS
         self.click_text.return_value = True
         self.get_shop_level.return_value = "free"
         self.take_screenshot.return_value = "/tmp/shot.png"

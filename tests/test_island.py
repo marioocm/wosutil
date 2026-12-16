@@ -3,8 +3,8 @@
 import unittest
 from unittest.mock import patch
 
-from wosutil.tool.tasks.task_automation import claim_island_idle
 from wosutil.tool.tasks.task_model import TaskResult
+from wosutil.tool.tasks.tasks.daily import claim_island_idle
 
 ROI_SIDEMENU = (0, 173, 484, 759)
 ROI_ESSENCE = (0, 63, 633, 1041)
@@ -16,14 +16,14 @@ class TestClaimIslandIdle(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_automation.go_island"),
-            patch("wosutil.tool.tasks.task_automation.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_automation.get_template_path"),
-            patch("wosutil.tool.tasks.task_automation.get_roi"),
-            patch("wosutil.tool.tasks.task_automation.take_screenshot"),
-            patch("wosutil.tool.tasks.task_automation.delete_temp_screenshot"),
-            patch("wosutil.tool.tasks.task_automation.find_multiple_templates"),
-            patch("wosutil.tool.tasks.task_automation.go_cityworld"),
+            patch("wosutil.tool.tasks.tasks.daily.go_island"),
+            patch("wosutil.tool.tasks.tasks.daily.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.daily.get_template_path"),
+            patch("wosutil.tool.tasks.tasks.daily.get_roi"),
+            patch("wosutil.tool.tasks.tasks.daily.take_screenshot"),
+            patch("wosutil.tool.tasks.tasks.daily.delete_temp_screenshot"),
+            patch("wosutil.tool.tasks.tasks.daily.find_multiple_templates"),
+            patch("wosutil.tool.tasks.tasks.daily.go_cityworld"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (

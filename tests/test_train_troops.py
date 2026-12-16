@@ -3,9 +3,8 @@
 import unittest
 from unittest.mock import patch
 
-from wosutil.tool.tasks.task_automation import train_troops
-from wosutil.tool.tasks.task_helpers import _train_troop_camp
 from wosutil.tool.tasks.task_model import TaskResult
+from wosutil.tool.tasks.tasks.troops import _train_troop_camp, train_troops
 
 DEFAULT = 6 * 60 * 60
 ROI_SPEED_UP = (306, 940, 412, 310)
@@ -20,11 +19,11 @@ class TestTrainTroopCamp(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.is_game_on_screen"),
-            patch("wosutil.tool.tasks.task_helpers.find_first_non_zero_digit_position"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_template"),
-            patch("wosutil.tool.tasks.task_helpers.read_screen_time"),
+            patch("wosutil.tool.tasks.tasks.troops.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.troops.is_game_on_screen"),
+            patch("wosutil.tool.tasks.tasks.troops.find_first_non_zero_digit_position"),
+            patch("wosutil.tool.tasks.tasks.troops.click_on_template"),
+            patch("wosutil.tool.tasks.tasks.troops.read_screen_time"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.click_coords, self.on_screen, self.digit_pos, self.click_template, self.read_timer = self.mocks
@@ -96,12 +95,12 @@ class TestTrainTroopsTask(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks for the task-level tests."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_automation.go_sidemenu_city"),
-            patch("wosutil.tool.tasks.task_automation.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_automation.click_on_template"),
-            patch("wosutil.tool.tasks.task_automation.click_on_text"),
-            patch("wosutil.tool.tasks.task_automation.press_android_back_button"),
-            patch("wosutil.tool.tasks.task_automation._train_troop_camp"),
+            patch("wosutil.tool.tasks.tasks.troops.go_sidemenu_city"),
+            patch("wosutil.tool.tasks.tasks.troops.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.troops.click_on_template"),
+            patch("wosutil.tool.tasks.tasks.troops.click_on_text"),
+            patch("wosutil.tool.tasks.tasks.troops.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.troops._train_troop_camp"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.go_sidemenu_city, self.click_coords, self.click_template, self.click_text, self.back_press, self.train_camp = self.mocks

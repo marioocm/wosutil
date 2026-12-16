@@ -441,7 +441,7 @@ class MultiInstanceToolController:
         except Exception as e:
             self.log_message(f"Error syncing the game UTC clock on instance {index}: {e}", "error")
 
-        from wosutil.tool.tasks.task_automation import reconcile_bear_trap_schedule
+        from wosutil.tool.tasks.tasks.bear_trap import reconcile_bear_trap_schedule
 
         if state.tasks and reconcile_bear_trap_schedule(index, state.tasks):
             self._persist_schedules()

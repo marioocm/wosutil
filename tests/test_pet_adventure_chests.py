@@ -4,22 +4,20 @@ import unittest
 from unittest.mock import call, patch
 
 from wosutil.tool.tasks.navigation import ensure_pet_adventure_screen
-from wosutil.tool.tasks.task_automation import (
-    PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS,
-    PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS,
-    send_pet_adventure_chests,
-)
-from wosutil.tool.tasks.task_helpers import (
+from wosutil.tool.tasks.task_model import TaskResult
+from wosutil.tool.tasks.tasks.pets import (
     PET_ADVENTURE_CHEST_FILLING_TEMPLATES,
     PET_ADVENTURE_CHEST_TEMPLATES,
     PET_ADVENTURE_CHEST_THRESHOLD,
+    PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS,
+    PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS,
     detect_pet_adventure_chests,
     merge_pet_adventure_chest_matches,
     open_pet_adventure_chest,
+    send_pet_adventure_chests,
     start_pet_adventure_chest,
     start_pet_adventure_chests,
 )
-from wosutil.tool.tasks.task_model import TaskResult
 
 
 class TestMergePetAdventureChestMatches(unittest.TestCase):
@@ -125,9 +123,9 @@ class TestDetectPetAdventureChests(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.take_screenshot"),
-            patch("wosutil.tool.tasks.task_helpers.find_multiple_templates"),
-            patch("wosutil.tool.tasks.task_helpers.time.sleep"),
+            patch("wosutil.tool.tasks.tasks.pets.take_screenshot"),
+            patch("wosutil.tool.tasks.tasks.pets.find_multiple_templates"),
+            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.take_screenshot, self.find_multiple_templates, self.time_sleep = self.mocks
@@ -190,11 +188,11 @@ class TestStartPetAdventureChest(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.press_android_back_button"),
-            patch("wosutil.tool.tasks.task_helpers.click_on_template"),
-            patch("wosutil.tool.tasks.task_helpers.ensure_pet_adventure_screen"),
-            patch("wosutil.tool.tasks.task_helpers.time.sleep"),
+            patch("wosutil.tool.tasks.tasks.pets.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.pets.click_on_template"),
+            patch("wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen"),
+            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.click_on_coordinates, self.press_back, self.click_template, self.ensure, self.time_sleep = self.mocks
@@ -270,12 +268,12 @@ class TestStartPetAdventureChests(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.detect_pet_adventure_chests"),
-            patch("wosutil.tool.tasks.task_helpers.start_pet_adventure_chest"),
-            patch("wosutil.tool.tasks.task_helpers.time.sleep"),
-            patch("wosutil.tool.tasks.task_helpers.ensure_pet_adventure_screen", return_value=True),
-            patch("wosutil.tool.tasks.task_helpers.is_game_on_pet_adventure_screen", return_value=True),
-            patch("wosutil.tool.tasks.task_helpers.go_pet_adventure", return_value=True),
+            patch("wosutil.tool.tasks.tasks.pets.detect_pet_adventure_chests"),
+            patch("wosutil.tool.tasks.tasks.pets.start_pet_adventure_chest"),
+            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
+            patch("wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen", return_value=True),
+            patch("wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen", return_value=True),
+            patch("wosutil.tool.tasks.tasks.pets.go_pet_adventure", return_value=True),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.detect, self.start_chest, self.time_sleep = self.mocks[:3]
@@ -389,10 +387,10 @@ class TestOpenPetAdventureChest(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_helpers.click_on_coordinates"),
-            patch("wosutil.tool.tasks.task_helpers.press_android_back_button"),
-            patch("wosutil.tool.tasks.task_helpers.ensure_pet_adventure_screen"),
-            patch("wosutil.tool.tasks.task_helpers.time.sleep"),
+            patch("wosutil.tool.tasks.tasks.pets.click_on_coordinates"),
+            patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen"),
+            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.click_on_coordinates, self.press_back, self.ensure, self.time_sleep = self.mocks
@@ -422,9 +420,9 @@ class TestSendPetAdventureChestsReschedule(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_automation.go_pet_adventure"),
-            patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight"),
-            patch("wosutil.tool.tasks.task_automation.is_game_on_pet_adventure_screen"),
+            patch("wosutil.tool.tasks.tasks.pets.go_pet_adventure"),
+            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight"),
+            patch("wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen"),
         ]
         self.mocks = [p.start() for p in self.patchers]
         self.go_pet_adventure, self.midnight, self.is_on_screen = self.mocks
@@ -460,14 +458,14 @@ class TestSendPetAdventureChestsRetryDetection(unittest.TestCase):
     def setUp(self):
         """Set up shared mocks."""
         self.patchers = [
-            patch("wosutil.tool.tasks.task_automation.go_pet_adventure", return_value=True),
-            patch("wosutil.tool.tasks.task_automation.is_game_on_pet_adventure_screen", return_value=True),
-            patch("wosutil.tool.tasks.task_automation.detect_pet_adventure_chests"),
-            patch("wosutil.tool.tasks.task_automation.ensure_pet_adventure_screen"),
-            patch("wosutil.tool.tasks.task_automation.start_pet_adventure_chests", return_value="done"),
-            patch("wosutil.tool.tasks.task_automation.press_android_back_button"),
-            patch("wosutil.tool.tasks.task_automation.time.sleep"),
-            patch("wosutil.tool.tasks.task_automation.get_seconds_until_utc_midnight", return_value=None),
+            patch("wosutil.tool.tasks.tasks.pets.go_pet_adventure", return_value=True),
+            patch("wosutil.tool.tasks.tasks.pets.is_game_on_pet_adventure_screen", return_value=True),
+            patch("wosutil.tool.tasks.tasks.pets.detect_pet_adventure_chests"),
+            patch("wosutil.tool.tasks.tasks.pets.ensure_pet_adventure_screen"),
+            patch("wosutil.tool.tasks.tasks.pets.start_pet_adventure_chests", return_value="done"),
+            patch("wosutil.tool.tasks.tasks.pets.press_android_back_button"),
+            patch("wosutil.tool.tasks.tasks.pets.time.sleep"),
+            patch("wosutil.tool.tasks.tasks.daily.get_seconds_until_utc_midnight", return_value=None),
         ]
         self.mocks = [p.start() for p in self.patchers]
         (
