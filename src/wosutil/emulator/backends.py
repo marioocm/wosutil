@@ -23,6 +23,7 @@ import psutil
 
 from wosutil.adb import AdbClient
 from wosutil.config import (
+    ADB_HOST_KEY_PATH,
     ADB_PORT,
     ADB_PORT_STEP,
     BLUESTACKS_ADB_PATH,
@@ -47,6 +48,7 @@ from wosutil.config import (
     WAYDROID_ANDROID_WIDTH,
     WAYDROID_BASE_DIR,
     WAYDROID_BOOT_TIMEOUT_SECONDS,
+    WAYDROID_DATA_HOME,
     WAYDROID_LEASE_DIR,
     WAYDROID_NAMES_FILE,
     WAYDROID_WINDOW_FILE,
@@ -912,6 +914,8 @@ class WaydroidBackend(_ConfigBackend):
         lease_dir=WAYDROID_LEASE_DIR,
         names_path=WAYDROID_NAMES_FILE,
         window_file=WAYDROID_WINDOW_FILE,
+        data_home=WAYDROID_DATA_HOME,
+        adb_key_path=ADB_HOST_KEY_PATH,
     ):
         """Initialize the Waydroid backend.
 
@@ -924,11 +928,16 @@ class WaydroidBackend(_ConfigBackend):
             names_path (str): Waydroid instance names file.
             window_file (str): JSON file remembering each instance's window
                 position between runs.
+            data_home (str): User data home where Waydroid stores Android's
+                ``/data`` of each instance.
+            adb_key_path (str): Host public key adb presents to the instances.
         """
         self.base_dir = base_dir
         self.lease_dir = lease_dir
         self.names_path = names_path
         self.window_file = window_file
+        self.data_home = data_home
+        self.adb_key_path = adb_key_path
         super().__init__(log_func=log_func, adb_path=adb_path)
 
     def _read_instances(self):
@@ -947,6 +956,68 @@ class WaydroidBackend(_ConfigBackend):
     def _display_name(self, instance_index):
         """Return the visible instance name (Mario, Tokyo, ...)."""
         return self._get_instance(instance_index)["display_name"]
+
+    def _session_data_dir(self, instance_index):
+        """Return the host directory Waydroid mounts as Android's ``/data``.
+
+        Waydroid keeps Android's data partition in the user's data home:
+        ``$XDG_DATA_HOME/waydroid/data`` for the default instance and
+        ``$XDG_DATA_HOME/waydroid.<id>/data`` for the additional ones.
+        """
+        instance_id = self._get_instance(instance_index)["id"]
+        suffix = "" if instance_id == "default" else f".{instance_id}"
+        return os.path.join(self.data_home, f"waydroid{suffix}", "data")
+
+    def _host_adb_key(self):
+        """Return the host ADB public key ('' when adb has not created it)."""
+        try:
+            with open(self.adb_key_path, encoding="utf-8") as key_file:
+                return key_file.readline().strip()
+        except OSError:
+            return ""
+
+    def _authorize_host_key(self, instance_index):
+        """Add the host ADB key to an instance's ``adb_keys`` before it boots.
+
+        Android authorizes a host by matching the key adb presents against
+        ``/data/misc/adb/adb_keys``. Waydroid bind-mounts that data partition
+        from the user's data home, so the file is editable without root. A
+        guest reset or a Waydroid update can drop the key, which leaves every
+        run stuck on the "Allow USB debugging" dialog; restoring it before the
+        session starts keeps the instance authorized across those changes.
+
+        Returns:
+            bool: True when the key was already present or has been added.
+        """
+        key = self._host_adb_key()
+        if not key:
+            return False
+        adb_dir = os.path.join(self._session_data_dir(instance_index), "misc", "adb")
+        if not os.path.isdir(adb_dir):
+            # An instance that never booted has no /data/misc yet; Android
+            # creates it with the right ownership on its first boot.
+            return False
+        keys_path = os.path.join(adb_dir, "adb_keys")
+        try:
+            with open(keys_path, "rb") as keys_file:
+                content = keys_file.read()
+        except OSError:
+            content = b""
+        blob = key.split(" ", 1)[0]
+        authorized = [line.strip() for line in content.decode("utf-8", "replace").splitlines() if line.strip()]
+        if any(line.split(" ", 1)[0] == blob for line in authorized):
+            return True
+        separator = "" if not content or content.endswith(b"\n") else "\n"
+        name = self._display_name(instance_index)
+        try:
+            descriptor = os.open(keys_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
+            with os.fdopen(descriptor, "a", encoding="utf-8") as keys_file:
+                keys_file.write(f"{separator}{key}\n")
+        except OSError as error:
+            self.log(f"Could not authorize the host ADB key for instance {name}: {error}", "warning")
+            return False
+        self.log(f"Authorized the host ADB key for instance {name}.", "info")
+        return True
 
     def _session_command(self, instance_index):
         """Return the Waydroid command that addresses one instance.
@@ -1077,10 +1148,10 @@ class WaydroidBackend(_ConfigBackend):
             if devices.get(serial) == "unauthorized":
                 unauthorized.append(instance["display_name"])
         if unauthorized:
+            instances = ", ".join(unauthorized)
             warnings.append(
-                "Waydroid denied ADB access for instance(s): "
-                + ", ".join(unauthorized)
-                + ". Authorize the host key (write ~/.android/adbkey.pub to /data/misc/adb/adb_keys in the instance) and restart it."
+                f"Waydroid denied ADB access for instance(s): {instances}. Restart the instance to let WosUtil "
+                "restore the host key automatically, or accept the 'Allow USB debugging' dialog in the instance window."
             )
         return warnings
 
@@ -1133,10 +1204,12 @@ class WaydroidBackend(_ConfigBackend):
                 if state == "unauthorized" and not unauthorized_reported:
                     unauthorized_reported = True
                     name = self._display_name(instance_index)
+                    restored = self._authorize_host_key(instance_index)
+                    hint = " WosUtil restored the key for the next start." if restored else ""
                     self.log(
-                        f"ADB denied access to instance {name}: the host key is not authorized. "
-                        "Accept the 'Allow USB debugging' dialog in the instance window (check 'Always allow'), or write "
-                        "~/.android/adbkey.pub to /data/misc/adb/adb_keys, then restart the instance.",
+                        f"ADB denied access to instance {name}: the host key is not authorized.{hint} "
+                        "Accept the 'Allow USB debugging' dialog in the instance window (check 'Always allow'), "
+                        "or restart the instance to use the restored key.",
                         "error",
                     )
                     # Bring Android to the front so the authorization dialog can be accepted.
@@ -1321,6 +1394,9 @@ class WaydroidBackend(_ConfigBackend):
         instance_id = self._get_instance(instance_index)["id"]
         log_path = os.path.join(LOG_DIR, f"waydroid-{instance_id}-gamescope.log")
         ensure_directory_exists(LOG_DIR)
+        # Android reads the authorized keys at boot, so the host key has to be
+        # in place before the session starts.
+        self._authorize_host_key(instance_index)
         self.log(f"Starting instance {name}...", "info")
         try:
             with open(log_path, "ab") as log_file:

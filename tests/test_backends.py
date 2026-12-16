@@ -778,6 +778,11 @@ def waydroid_backend_helper(instance_ids=("default",), names=None, logs=None):
     lease_dir = os.path.join(base_dir, "misc")
     os.makedirs(lease_dir, exist_ok=True)
     window_file = os.path.join(base_dir, "waydroid_windows.json")
+    data_home = os.path.join(base_dir, "data-home")
+    os.makedirs(data_home, exist_ok=True)
+    adb_key_path = os.path.join(base_dir, "adbkey.pub")
+    with open(adb_key_path, "w", encoding="utf-8") as key_file:
+        key_file.write("QAAAATESTKEY mario@host\n")
     log_func = None
     if logs is not None:
 
@@ -785,7 +790,15 @@ def waydroid_backend_helper(instance_ids=("default",), names=None, logs=None):
             """Collect one log line."""
             logs.append((message, level))
 
-    return backends.WaydroidBackend(log_func=log_func, base_dir=base_dir, lease_dir=lease_dir, names_path=names_path, window_file=window_file)
+    return backends.WaydroidBackend(
+        log_func=log_func,
+        base_dir=base_dir,
+        lease_dir=lease_dir,
+        names_path=names_path,
+        window_file=window_file,
+        data_home=data_home,
+        adb_key_path=adb_key_path,
+    )
 
 
 class TestWaydroidDiscovery(unittest.TestCase):
@@ -1021,6 +1034,78 @@ class TestWaydroidCommands(unittest.TestCase):
             warnings = backend.check_adb_access()
         connect.assert_called_once_with("192.168.240.112:5555")
         self.assertTrue(any("Mario" in warning for warning in warnings))
+
+
+class TestWaydroidAdbAuthorization(unittest.TestCase):
+    """The host key is restored in the instance before Android boots."""
+
+    def _backend_with_keys(self, instance_id="", keys_content=None):
+        """Create the host data dir of one instance and return (backend, keys path)."""
+        backend = waydroid_backend_helper(("default", "alt"), logs=[])
+        adb_dir = os.path.join(backend.data_home, f"waydroid{instance_id}", "data", "misc", "adb")
+        os.makedirs(adb_dir)
+        keys_path = os.path.join(adb_dir, "adb_keys")
+        if keys_content is not None:
+            with open(keys_path, "w", encoding="utf-8") as keys_file:
+                keys_file.write(keys_content)
+        return backend, keys_path
+
+    def _read_keys(self, keys_path):
+        """Return the stripped lines of an adb_keys file."""
+        with open(keys_path, encoding="utf-8") as keys_file:
+            return [line.strip() for line in keys_file if line.strip()]
+
+    def test_adds_the_host_key_and_keeps_the_existing_ones(self):
+        """Authorizing one host does not drop the keys of other hosts."""
+        backend, keys_path = self._backend_with_keys(keys_content="QAAAOTHER other@host\n")
+        self.assertTrue(backend._authorize_host_key(0))
+        self.assertEqual(self._read_keys(keys_path), ["QAAAOTHER other@host", "QAAAATESTKEY mario@host"])
+
+    def test_does_not_duplicate_an_authorized_key(self):
+        """A key that is already authorized is left untouched."""
+        backend, keys_path = self._backend_with_keys(keys_content="QAAAATESTKEY mario@host\n")
+        self.assertTrue(backend._authorize_host_key(0))
+        self.assertEqual(self._read_keys(keys_path), ["QAAAATESTKEY mario@host"])
+
+    def test_appends_after_a_file_without_a_trailing_newline(self):
+        """A missing final newline does not merge two keys on one line."""
+        backend, keys_path = self._backend_with_keys(keys_content="QAAAOTHER other@host")
+        self.assertTrue(backend._authorize_host_key(0))
+        self.assertEqual(self._read_keys(keys_path), ["QAAAOTHER other@host", "QAAAATESTKEY mario@host"])
+
+    def test_uses_the_data_dir_of_each_instance(self):
+        """Additional instances read their own data directory."""
+        backend, _keys_path = self._backend_with_keys()
+        alt_dir = os.path.join(backend.data_home, "waydroid.alt", "data", "misc", "adb")
+        os.makedirs(alt_dir)
+        self.assertTrue(backend._authorize_host_key(1))
+        self.assertTrue(os.path.isfile(os.path.join(alt_dir, "adb_keys")))
+
+    def test_skips_an_instance_that_never_booted(self):
+        """Without /data/misc the tool leaves Android to create it."""
+        backend = waydroid_backend_helper(("default",), logs=[])
+        self.assertFalse(backend._authorize_host_key(0))
+
+    def test_start_authorizes_the_key_before_the_session_starts(self):
+        """The key is written before Android boots, not after it asks."""
+        backend = waydroid_backend_helper(("default",), logs=[])
+        steps = []
+        with (
+            tempfile.TemporaryDirectory() as log_dir,
+            patch.object(backends, "LOG_DIR", log_dir),
+            patch.object(backends.shutil, "which", return_value="/usr/bin/gamescope"),
+            patch.object(backend, "_matching_processes", return_value=[]),
+            patch.object(backend, "_session_running", return_value=False),
+            patch.object(backend, "_ensure_container_service", return_value=True),
+            patch.object(backend, "_authorize_host_key", side_effect=lambda index: steps.append("authorize")),
+            patch.object(backend, "_wait_until_booted", side_effect=lambda *a, **k: steps.append("boot") or True),
+            patch.object(backend, "_show_ui"),
+            patch.object(backend, "_place_window"),
+            patch.object(backends, "start_minimized_enabled", return_value=False),
+            patch.object(backends.subprocess, "Popen", side_effect=lambda *a, **k: steps.append("launch") or Mock(pid=4242)),
+        ):
+            self.assertTrue(backend.start_instance(0))
+        self.assertEqual(steps, ["authorize", "launch", "boot"])
 
 
 class TestWaydroidStart(unittest.TestCase):
