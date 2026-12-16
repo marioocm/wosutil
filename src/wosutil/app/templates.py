@@ -6,13 +6,13 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pyperclip
 from PIL import Image
 
 from wosutil.config import TEMPLATES_WRITE_DIR
-from wosutil.emulator.emulator_manager import take_screenshot
 
 
 class TemplateError(RuntimeError):
@@ -22,11 +22,18 @@ class TemplateError(RuntimeError):
 class TemplateService:
     """Hold the current source image and save template crops."""
 
-    def __init__(self):
-        """Start with no image loaded."""
+    def __init__(self, capture_screenshot: Callable[[int], str | None] | None = None):
+        """Start with no image loaded.
+
+        Args:
+            capture_screenshot: Callable capturing a screenshot of an emulator
+                instance and returning its temporary file path. Injected by the
+                caller so the service does not depend on a global backend.
+        """
         self._image: Image.Image | None = None
         self._rev = 0
         self._source = ""
+        self._capture_screenshot = capture_screenshot
         self._lock = threading.RLock()
 
     def info(self) -> dict:
@@ -63,8 +70,10 @@ class TemplateService:
 
     def capture(self, index: int) -> dict:
         """Capture a screenshot from an emulator instance."""
+        if self._capture_screenshot is None:
+            raise TemplateError("No screenshot capture provider is configured.")
         try:
-            path = take_screenshot(index)
+            path = self._capture_screenshot(index)
         except Exception as exc:
             raise TemplateError(f"Could not capture instance {index}: {exc}") from exc
         if not path or not os.path.exists(path):

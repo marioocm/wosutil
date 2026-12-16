@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from wosutil.emulator import backends
-from wosutil.emulator.emulator_manager import get_active_backend, set_active_backend
+from wosutil.runtime import AutomationRuntime
 
 SAMPLE_CONF = """
 bst.vkeyboard="0"
@@ -466,24 +466,21 @@ class TestProcessMatching(unittest.TestCase):
         self.assertEqual(matches, [expected])
 
 
-class TestActiveBackend(unittest.TestCase):
-    """Tests for the emulator_manager active backend delegation."""
-
-    def tearDown(self):
-        """Reset the global backend so later tests observe defaults."""
-        set_active_backend(None)
+class TestAutomationRuntimeBackend(unittest.TestCase):
+    """Tests for the runtime active backend resolution."""
 
     def test_default_forwards_to_mumu(self):
         """Without a registered backend the MuMu backend is used."""
-        backend = get_active_backend()
+        runtime = AutomationRuntime()
+        backend = runtime.backend
         self.assertIsInstance(backend, backends.MuMuBackend)
-        self.assertEqual(backend.get_serial(1), "127.0.0.1:16416")
+        self.assertEqual(runtime.get_serial(1), "127.0.0.1:16416")
 
     def test_registered_backend_is_returned(self):
-        """set_active_backend sway the backend returned by get_active_backend."""
+        """The runtime returns the backend it was created with."""
         fake = object()
-        set_active_backend(fake)
-        self.assertIs(get_active_backend(), fake)
+        runtime = AutomationRuntime(fake)
+        self.assertIs(runtime.backend, fake)
 
 
 class TestQuietWindowHandling(unittest.TestCase):

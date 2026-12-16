@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from tests.helpers import make_session
 from wosutil.emulator.image_utils import (
     _TIME_RE,
     _find_first_non_zero_digit_on_image,
@@ -32,6 +33,7 @@ class TestImageUtils(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
+        self.session = make_session(0)
         self.temp_dir = tempfile.mkdtemp()
 
         # Create test images
@@ -116,7 +118,7 @@ class TestImageUtils(unittest.TestCase):
                 return_value=return_value,
             ) as read_line,
         ):
-            result = read_screen_time(0, max_seconds=max_seconds)
+            result = read_screen_time(self.session, max_seconds=max_seconds)
         return result, read_line
 
     def test_read_screen_time_reads_timer(self):

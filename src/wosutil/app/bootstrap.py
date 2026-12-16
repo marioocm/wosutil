@@ -12,6 +12,7 @@ from wosutil.app.service import WosUtilService
 from wosutil.emulator.backends import create_backend, default_emulator_code, detect_installed_emulators, platform_emulator_codes
 from wosutil.emulator.emulator_manager import cleanup_stale_temp_screenshots
 from wosutil.preferences import Preferences, load_preferences
+from wosutil.runtime import AutomationRuntime
 from wosutil.tool.profiles.profile_manager import ProfileManager
 from wosutil.tool.tasks.task_definitions import get_task_definitions
 from wosutil.utils import add_log_observer
@@ -79,11 +80,12 @@ def build_app_context(log_message=None) -> AppContext:
 
     log(f"Initializing emulator backend ({emulator})...", "info")
     backend = create_backend(emulator, log, emulator_paths=emulator_paths)
+    runtime = AutomationRuntime(backend)
 
     service = WosUtilService(
         profile_manager=profile_manager,
         task_definitions=task_definitions,
-        backend=backend,
+        runtime=runtime,
         emulator=emulator,
         bus=bus,
         log_buffer=log_buffer,

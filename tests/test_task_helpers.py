@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import call, patch
 
+from tests.helpers import make_session
 from wosutil.config import (
     CLICK_DELAY,
     INTEL_BEAST_MARCH_SENT_WAIT_SECONDS,
@@ -61,6 +62,8 @@ from wosutil.tool.tasks.tasks.march import (
     send_march,
 )
 
+SESSION = make_session(0)
+
 
 class TestKillBeast(unittest.TestCase):
     """Test cases for the kill_beast function."""
@@ -94,7 +97,7 @@ class TestKillBeast(unittest.TestCase):
     def _run_kill_beast(self, march=8, timer=100):
         with patch("wosutil.tool.tasks.tasks.march.get_kill_beast_march", return_value=march):
             self.read_screen_time.return_value = timer
-            return kill_beast(0)
+            return kill_beast(SESSION)
 
     def test_no_timer_returns_none(self):
         """Test that without a timer and without the Deploy button None is returned."""
@@ -109,15 +112,15 @@ class TestKillBeast(unittest.TestCase):
         result = self._run_kill_beast(timer=None)
 
         self.assertFalse(result)
-        self.no_troops_left.assert_called_once_with(0, "no_troops_left", screenshot_path="/tmp/shot.png")
+        self.no_troops_left.assert_called_once_with(SESSION, "no_troops_left", screenshot_path="/tmp/shot.png")
 
     def test_no_timer_with_deploy_returns_short_wait(self):
         """Test that with no timer but the Deploy button on screen the march is sent."""
         result = self._run_kill_beast(timer=None)
 
         self.assertEqual(result, INTEL_BEAST_MARCH_SENT_WAIT_SECONDS)
-        self.click_on_coordinates.assert_any_call(552, 1216, 0)
-        self.no_troops_left.assert_called_once_with(0, "no_troops_left", screenshot_path="/tmp/shot.png")
+        self.click_on_coordinates.assert_any_call(552, 1216, SESSION)
+        self.no_troops_left.assert_called_once_with(SESSION, "no_troops_left", screenshot_path="/tmp/shot.png")
 
     def test_no_timer_without_deploy_does_not_send(self):
         """Test that without timer and without the Deploy button the march is not sent."""
@@ -134,7 +137,7 @@ class TestKillBeast(unittest.TestCase):
 
         self.assertEqual(result, min(100 * 2, INTEL_BEAST_MAX_WAIT_SECONDS))
         self.no_troops_left.assert_not_called()
-        self.click_on_coordinates.assert_any_call(552, 1216, 0)
+        self.click_on_coordinates.assert_any_call(552, 1216, SESSION)
 
     def test_configured_march_clicked_before_timer_read(self):
         """Test that the configured march is selected right after the first click."""
@@ -159,7 +162,7 @@ class TestKillBeast(unittest.TestCase):
                     KILL_BEAST_MARCH_SCROLL_END[0],
                     KILL_BEAST_MARCH_SCROLL_END[1],
                     200,
-                    0,
+                    SESSION,
                     delay=0.5,
                 )
                 calls = [c.args[:2] for c in self.click_on_coordinates.call_args_list]
@@ -202,10 +205,10 @@ class TestSendMarch(unittest.TestCase):
 
     def test_reuses_one_screenshot_and_returns_double_timer(self):
         """The timer, troops check and Deploy search share a single capture."""
-        result = send_march(0)
+        result = send_march(SESSION)
 
         self.assertEqual(result, min(100 * 2, INTEL_BEAST_MAX_WAIT_SECONDS))
-        self.take_screenshot.assert_called_once_with(0)
+        self.take_screenshot.assert_called_once_with(SESSION)
         self.read_screen_time.assert_called_once()
         self.assertEqual(self.read_screen_time.call_args.kwargs["roi"], (501, 1138, 118, 29))
         self.assertEqual(self.read_screen_time.call_args.kwargs["screenshot_path"], "/tmp/shot.png")
@@ -213,11 +216,11 @@ class TestSendMarch(unittest.TestCase):
         self.find_text_center.assert_called_once_with(
             "/tmp/shot.png",
             "Deploy",
-            instance_index=0,
+            session=SESSION,
             debug_label="click_text_Deploy",
             last=True,
         )
-        self.click_coords.assert_any_call(552, 1216, 0)
+        self.click_coords.assert_any_call(552, 1216, SESSION)
         self.delete_screenshot.assert_called_once_with("/tmp/shot.png")
 
 
@@ -238,25 +241,25 @@ class TestGoWorldMapSearch(unittest.TestCase):
 
     def test_opens_search_with_scroll_by_default(self):
         """The default navigation opens the search and scrolls the resources."""
-        self.assertTrue(go_worldmap_search(0))
+        self.assertTrue(go_worldmap_search(SESSION))
 
-        self.ensure_world.assert_called_once_with(0)
-        self.click_coords.assert_called_once_with(44, 878, 0)
+        self.ensure_world.assert_called_once_with(SESSION)
+        self.click_coords.assert_called_once_with(44, 878, SESSION)
         self.scroll_screen.assert_called_once_with(
             WORLD_MAP_SEARCH_SCROLL_START[0],
             WORLD_MAP_SEARCH_SCROLL_START[1],
             WORLD_MAP_SEARCH_SCROLL_END[0],
             WORLD_MAP_SEARCH_SCROLL_END[1],
             WORLD_MAP_SEARCH_SCROLL_DURATION_MS,
-            0,
+            SESSION,
             delay=1.0,
         )
 
     def test_opens_search_without_scroll_when_disabled(self):
         """The caller can open the search without changing the resource row."""
-        self.assertTrue(go_worldmap_search(0, scroll=False))
+        self.assertTrue(go_worldmap_search(SESSION, scroll=False))
 
-        self.click_coords.assert_called_once_with(44, 878, 0)
+        self.click_coords.assert_called_once_with(44, 878, SESSION)
         self.scroll_screen.assert_not_called()
         self.sleep.assert_not_called()
 
@@ -264,7 +267,7 @@ class TestGoWorldMapSearch(unittest.TestCase):
         """Navigation fails without opening the search when the map is unavailable."""
         self.ensure_world.return_value = False
 
-        self.assertFalse(go_worldmap_search(0))
+        self.assertFalse(go_worldmap_search(SESSION))
         self.click_coords.assert_not_called()
         self.scroll_screen.assert_not_called()
 
@@ -332,17 +335,17 @@ class TestGatherTile(unittest.TestCase):
 
     def test_gathers_selected_resource_and_returns_round_trip_time(self):
         """The helper searches, deploys the march, and returns the round trip."""
-        result = gather_tile(0, "wood")
+        result = gather_tile(SESSION, "wood")
 
         self.assertEqual(result, 60)
-        self.go_search.assert_called_once_with(0)
-        self.click_template.assert_any_call("worldmap_search_wood", 0, roi="worldmap_search")
-        self.click_text.assert_any_call("Search", 0, roi="worldmap_search", delay=3.0, last=True)
-        self.click_text.assert_any_call("Gather", 0, roi="gathering_tile_info", last=True)
-        self.send_march.assert_called_once_with(0)
+        self.go_search.assert_called_once_with(SESSION)
+        self.click_template.assert_any_call("worldmap_search_wood", SESSION, roi="worldmap_search")
+        self.click_text.assert_any_call("Search", SESSION, roi="worldmap_search", delay=3.0, last=True)
+        self.click_text.assert_any_call("Gather", SESSION, roi="gathering_tile_info", last=True)
+        self.send_march.assert_called_once_with(SESSION)
         self.click_template.assert_any_call(
             "gather_tile_increase_level",
-            0,
+            SESSION,
             roi="worldmap_search",
             gray=False,
             threshold=0.92,
@@ -351,17 +354,17 @@ class TestGatherTile(unittest.TestCase):
         self.find_text.assert_called_once_with(
             "/tmp/march.png",
             "Gathering Time",
-            instance_index=0,
+            session=SESSION,
             debug_label="gathering_tile_time",
         )
-        self.click_coords.assert_any_call(215, 115, 0, delay=1.0)
+        self.click_coords.assert_any_call(215, 115, SESSION, delay=1.0)
 
     def test_meat_uses_the_resource_icon_template(self):
         """Meat is selected via its building icon template instead of OCR text."""
-        result = gather_tile(0, "meat")
+        result = gather_tile(SESSION, "meat")
 
         self.assertEqual(result, 60)
-        self.click_template.assert_any_call("worldmap_search_meat", 0, roi="worldmap_search")
+        self.click_template.assert_any_call("worldmap_search_meat", SESSION, roi="worldmap_search")
 
     def test_each_resource_clicks_its_own_icon_template(self):
         """Every gather resource maps to its building icon template."""
@@ -369,8 +372,8 @@ class TestGatherTile(unittest.TestCase):
         for resource in ("meat", "wood", "coal", "iron"):
             with self.subTest(resource=resource):
                 self.click_template.reset_mock()
-                self.assertEqual(gather_tile(0, resource), 60)
-                self.click_template.assert_any_call(f"worldmap_search_{resource}", 0, roi="worldmap_search")
+                self.assertEqual(gather_tile(SESSION, resource), 60)
+                self.click_template.assert_any_call(f"worldmap_search_{resource}", SESSION, roi="worldmap_search")
 
     def test_worldmap_search_icon_templates_exist_on_disk(self):
         """The four building icon templates must exist in TEMPLATE_PATHS."""
@@ -387,7 +390,7 @@ class TestGatherTile(unittest.TestCase):
 
     def test_invalid_resource_is_rejected_before_navigation(self):
         """An unsupported resource does not interact with the emulator."""
-        self.assertIsNone(gather_tile(0, "gold"))
+        self.assertIsNone(gather_tile(SESSION, "gold"))
         self.go_search.assert_not_called()
         self.click_coords.assert_not_called()
 
@@ -426,7 +429,7 @@ class TestIsGameOnHeroRecruitScreen(unittest.TestCase):
         self.get_template_path.return_value = "/tmp/hero_recruit_screen.png"
         self.get_roi.return_value = (583, 164, 134, 414)
         self.find_template.return_value = (True, (600, 200))
-        self.assertTrue(is_game_on_hero_recruit_screen(0))
+        self.assertTrue(is_game_on_hero_recruit_screen(SESSION))
         self.find_template.assert_called_once_with("/tmp/hero_recruit_screen.png", "/tmp/shot.png", threshold=SCREEN_CHECK_THRESHOLD, roi=(583, 164, 134, 414))
 
     def test_not_detected_when_template_does_not_match(self):
@@ -435,12 +438,12 @@ class TestIsGameOnHeroRecruitScreen(unittest.TestCase):
         self.get_template_path.return_value = "/tmp/hero_recruit_screen.png"
         self.get_roi.return_value = (583, 164, 134, 414)
         self.find_template.return_value = (False, None)
-        self.assertFalse(is_game_on_hero_recruit_screen(0))
+        self.assertFalse(is_game_on_hero_recruit_screen(SESSION))
 
     def test_false_without_screenshot(self):
         """The check fails when no screenshot can be taken."""
         self.take_screenshot.return_value = None
-        self.assertFalse(is_game_on_hero_recruit_screen(0))
+        self.assertFalse(is_game_on_hero_recruit_screen(SESSION))
         self.find_template.assert_not_called()
 
     def test_false_without_template_path_or_roi(self):
@@ -448,7 +451,7 @@ class TestIsGameOnHeroRecruitScreen(unittest.TestCase):
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.get_template_path.return_value = None
         self.get_roi.return_value = None
-        self.assertFalse(is_game_on_hero_recruit_screen(0))
+        self.assertFalse(is_game_on_hero_recruit_screen(SESSION))
         self.find_template.assert_not_called()
 
 
@@ -469,25 +472,25 @@ class TestEnsureHeroRecruitScreen(unittest.TestCase):
     def test_returns_true_when_already_on_screen(self):
         """No navigation is needed when already on the hero recruit screen."""
         self.is_on_screen.return_value = True
-        self.assertTrue(ensure_hero_recruit_screen(0))
+        self.assertTrue(ensure_hero_recruit_screen(SESSION))
         self.go.assert_not_called()
 
     def test_navigates_then_succeeds(self):
         """A missing screen detection triggers navigation, then succeeds."""
         self.is_on_screen.side_effect = [False, True]
-        self.assertTrue(ensure_hero_recruit_screen(0))
-        self.go.assert_called_once_with(0)
+        self.assertTrue(ensure_hero_recruit_screen(SESSION))
+        self.go.assert_called_once_with(SESSION)
 
     def test_returns_false_when_never_on_screen(self):
         """Returns False when the screen is never detected after retries."""
         self.is_on_screen.return_value = False
-        self.assertFalse(ensure_hero_recruit_screen(0))
+        self.assertFalse(ensure_hero_recruit_screen(SESSION))
         self.assertEqual(self.go.call_count, 3)
 
     def test_checks_the_screen_after_the_last_navigation(self):
         """A screen reached by the final navigation attempt is reported as reached."""
         self.is_on_screen.side_effect = [False, False, False, True]
-        self.assertTrue(ensure_hero_recruit_screen(0))
+        self.assertTrue(ensure_hero_recruit_screen(SESSION))
         self.assertEqual(self.go.call_count, 3)
 
 
@@ -510,15 +513,15 @@ class TestGoHeroRecruitScreen(unittest.TestCase):
         """Navigation clicks the heroes button and the recruit tab."""
         self.is_on_screen.return_value = False
         self.ensure_city.return_value = True
-        self.assertTrue(go_hero_recruit_screen(0))
-        self.ensure_city.assert_called_once_with(0)
-        self.click_on.assert_called_once_with("heroes", 0)
-        self.click_coords.assert_called_once_with(535, 1215, 0, delay=0.7)
+        self.assertTrue(go_hero_recruit_screen(SESSION))
+        self.ensure_city.assert_called_once_with(SESSION)
+        self.click_on.assert_called_once_with("heroes", SESSION)
+        self.click_coords.assert_called_once_with(535, 1215, SESSION, delay=0.7)
 
     def test_skips_navigation_when_already_on_screen(self):
         """Navigation is skipped when already on the hero recruit screen."""
         self.is_on_screen.return_value = True
-        self.assertTrue(go_hero_recruit_screen(0))
+        self.assertTrue(go_hero_recruit_screen(SESSION))
         self.ensure_city.assert_not_called()
         self.click_on.assert_not_called()
         self.click_coords.assert_not_called()
@@ -527,7 +530,7 @@ class TestGoHeroRecruitScreen(unittest.TestCase):
         """Navigation fails when the city screen cannot be ensured."""
         self.is_on_screen.return_value = False
         self.ensure_city.return_value = False
-        self.assertFalse(go_hero_recruit_screen(0))
+        self.assertFalse(go_hero_recruit_screen(SESSION))
         self.click_on.assert_not_called()
 
 
@@ -552,30 +555,30 @@ class TestGoSidemenuTab(unittest.TestCase):
 
     def test_go_sidemenu_city_clicks_city_tab(self):
         """The City tab selector opens the side menu and clicks 'City'."""
-        self.assertTrue(go_sidemenu_city(0))
-        self.go_sidemenu.assert_called_once_with(0)
-        self.click_text.assert_called_once_with("City", 0, roi="sidemenu", delay=1.0)
+        self.assertTrue(go_sidemenu_city(SESSION))
+        self.go_sidemenu.assert_called_once_with(SESSION)
+        self.click_text.assert_called_once_with("City", SESSION, roi="sidemenu", delay=1.0)
 
     def test_go_sidemenu_daily_clicks_daily_tab(self):
         """The Daily tab selector opens the side menu, clicks 'Daily', and unchecks the hide-completed-mission box."""
-        self.assertTrue(go_sidemenu_daily(0))
-        self.go_sidemenu.assert_called_once_with(0)
-        self.click_text.assert_called_once_with("Daily", 0, roi="sidemenu", delay=1.0)
-        self.click_template.assert_called_once_with("sidemenu_daily_hide_completed_mission", 0, roi="sidemenu")
+        self.assertTrue(go_sidemenu_daily(SESSION))
+        self.go_sidemenu.assert_called_once_with(SESSION)
+        self.click_text.assert_called_once_with("Daily", SESSION, roi="sidemenu", delay=1.0)
+        self.click_template.assert_called_once_with("sidemenu_daily_hide_completed_mission", SESSION, roi="sidemenu")
 
     def test_returns_false_when_side_menu_not_opened(self):
         """The selectors fail when the side menu cannot be opened."""
         self.go_sidemenu.return_value = False
-        self.assertFalse(go_sidemenu_city(0))
-        self.assertFalse(go_sidemenu_daily(0))
+        self.assertFalse(go_sidemenu_city(SESSION))
+        self.assertFalse(go_sidemenu_daily(SESSION))
         self.click_text.assert_not_called()
         self.click_template.assert_not_called()
 
     def test_returns_false_when_tab_missing(self):
         """The selectors fail when the tab text is not found."""
         self.click_text.return_value = False
-        self.assertFalse(go_sidemenu_city(0))
-        self.assertFalse(go_sidemenu_daily(0))
+        self.assertFalse(go_sidemenu_city(SESSION))
+        self.assertFalse(go_sidemenu_daily(SESSION))
         self.click_template.assert_not_called()
 
 
@@ -599,22 +602,22 @@ class TestGoTundraTrek(unittest.TestCase):
 
     def test_navigates_through_daily_tab_and_entry(self):
         """The Daily tab is opened and the Tundra Trek entry is clicked by text."""
-        self.assertTrue(go_tundra_trek(0))
-        self.go_sidemenu_daily.assert_called_once_with(0)
-        self.click_text.assert_called_once_with("Tundra Trek", 0, roi="sidemenu", delay=1.0, last=False)
+        self.assertTrue(go_tundra_trek(SESSION))
+        self.go_sidemenu_daily.assert_called_once_with(SESSION)
+        self.click_text.assert_called_once_with("Tundra Trek", SESSION, roi="sidemenu", delay=1.0, last=False)
         self.scroll_screen.assert_not_called()
 
     def test_returns_false_when_daily_tab_not_reached(self):
         """Navigation fails when the Daily tab cannot be reached."""
         self.go_sidemenu_daily.return_value = False
-        self.assertFalse(go_tundra_trek(0))
+        self.assertFalse(go_tundra_trek(SESSION))
         self.click_text.assert_not_called()
         self.scroll_screen.assert_not_called()
 
     def test_scrolls_and_retries_when_entry_missing(self):
         """A missing entry triggers another scroll and a second search."""
         self.click_text.side_effect = [False, True]
-        self.assertTrue(go_tundra_trek(0))
+        self.assertTrue(go_tundra_trek(SESSION))
         self.assertEqual(self.click_text.call_count, 2)
         self.scroll_screen.assert_called_once_with(
             SIDEMENU_SCROLL_START[0],
@@ -622,7 +625,7 @@ class TestGoTundraTrek(unittest.TestCase):
             SIDEMENU_SCROLL_END[0],
             SIDEMENU_SCROLL_END[1],
             SIDEMENU_SCROLL_DURATION_MS,
-            0,
+            SESSION,
             hold_end_ms=SIDEMENU_SCROLL_HOLD_END_MS,
             delay=1.0,
         )
@@ -630,7 +633,7 @@ class TestGoTundraTrek(unittest.TestCase):
     def test_returns_false_when_entry_missing(self):
         """Navigation fails when the Tundra Trek entry is not found."""
         self.click_text.return_value = False
-        self.assertFalse(go_tundra_trek(0))
+        self.assertFalse(go_tundra_trek(SESSION))
         self.assertEqual(self.scroll_screen.call_count, 1)
 
 
@@ -654,22 +657,22 @@ class TestGoPetAdventure(unittest.TestCase):
 
     def test_navigates_through_daily_tab_and_pet_entry(self):
         """The Daily tab is opened and the lowest Pet Adventure entry is clicked by text."""
-        self.assertTrue(go_pet_adventure(0))
-        self.go_sidemenu_daily.assert_called_once_with(0)
-        self.click_text.assert_called_once_with("Pet Adventure", 0, roi="sidemenu", delay=1.0, last=True)
+        self.assertTrue(go_pet_adventure(SESSION))
+        self.go_sidemenu_daily.assert_called_once_with(SESSION)
+        self.click_text.assert_called_once_with("Pet Adventure", SESSION, roi="sidemenu", delay=1.0, last=True)
         self.scroll_screen.assert_not_called()
 
     def test_returns_false_when_daily_tab_not_reached(self):
         """Navigation fails when the Daily tab cannot be reached."""
         self.go_sidemenu_daily.return_value = False
-        self.assertFalse(go_pet_adventure(0))
+        self.assertFalse(go_pet_adventure(SESSION))
         self.click_text.assert_not_called()
         self.scroll_screen.assert_not_called()
 
     def test_returns_false_when_pet_entry_missing(self):
         """Navigation fails when the Pet Adventure entry is not found."""
         self.click_text.return_value = False
-        self.assertFalse(go_pet_adventure(0))
+        self.assertFalse(go_pet_adventure(SESSION))
         self.assertEqual(self.scroll_screen.call_count, 1)
 
 
@@ -692,17 +695,17 @@ class TestGoIsland(unittest.TestCase):
 
     def test_navigates_with_controlled_scroll_and_tree_click(self):
         """The Daily tab, a controlled 500px scroll and the Tree entry are used to reach the island."""
-        self.assertTrue(go_island(0))
-        self.go_sidemenu_daily.assert_called_once_with(0)
-        self.scroll_screen.assert_called_once_with(13, 500, 13, 0, 500, 0, hold_end_ms=500, delay=1.0)
-        self.click_text.assert_called_once_with("Tree", 0, roi="sidemenu", delay=4, last=False)
+        self.assertTrue(go_island(SESSION))
+        self.go_sidemenu_daily.assert_called_once_with(SESSION)
+        self.scroll_screen.assert_called_once_with(13, 500, 13, 0, 500, SESSION, hold_end_ms=500, delay=1.0)
+        self.click_text.assert_called_once_with("Tree", SESSION, roi="sidemenu", delay=4, last=False)
         self.assertEqual(self.click_coords.call_count, 2)
-        self.click_coords.assert_any_call(100, 70, 0)
+        self.click_coords.assert_any_call(100, 70, SESSION)
 
     def test_scrolls_and_retries_when_tree_missing(self):
         """A missing Tree entry triggers another scroll and a second search."""
         self.click_text.side_effect = [False, True]
-        self.assertTrue(go_island(0))
+        self.assertTrue(go_island(SESSION))
         self.assertEqual(self.scroll_screen.call_count, 2)
         self.assertEqual(self.click_text.call_count, 2)
         self.assertEqual(self.click_coords.call_count, 2)
@@ -710,7 +713,7 @@ class TestGoIsland(unittest.TestCase):
     def test_returns_false_when_daily_tab_not_reached(self):
         """Navigation fails when the Daily tab cannot be reached."""
         self.go_sidemenu_daily.return_value = False
-        self.assertFalse(go_island(0))
+        self.assertFalse(go_island(SESSION))
         self.scroll_screen.assert_not_called()
         self.click_text.assert_not_called()
         self.click_coords.assert_not_called()
@@ -718,7 +721,7 @@ class TestGoIsland(unittest.TestCase):
     def test_returns_false_when_tree_missing(self):
         """Navigation fails when the Tree entry is not found."""
         self.click_text.return_value = False
-        self.assertFalse(go_island(0))
+        self.assertFalse(go_island(SESSION))
         self.assertEqual(self.scroll_screen.call_count, 2)
         self.click_coords.assert_not_called()
 
@@ -743,36 +746,36 @@ class TestClickOnTemplate(unittest.TestCase):
     def test_clicks_template_center(self):
         """The center of the found template is clicked."""
         self.find_center.return_value = (True, (50, 60))
-        self.assertTrue(click_on_template("my_template", 0, delay=1.5))
-        self.click_coords.assert_called_once_with(50, 60, 0, delay=1.5)
+        self.assertTrue(click_on_template("my_template", SESSION, delay=1.5))
+        self.click_coords.assert_called_once_with(50, 60, SESSION, delay=1.5)
 
     def test_returns_false_when_not_found(self):
         """No click happens when the template is not found."""
         self.find_center.return_value = (False, None)
-        self.assertFalse(click_on_template("my_template", 0))
+        self.assertFalse(click_on_template("my_template", SESSION))
         self.click_coords.assert_not_called()
 
     def test_returns_false_without_screenshot(self):
         """No click happens when a screenshot cannot be taken."""
         self.take_screenshot.return_value = None
-        self.assertFalse(click_on_template("my_template", 0))
+        self.assertFalse(click_on_template("my_template", SESSION))
         self.find_center.assert_not_called()
 
     def test_reuses_provided_screenshot(self):
         """A provided screenshot is reused instead of capturing a new one."""
         self.find_center.return_value = (True, (50, 60))
-        self.assertTrue(click_on_template("my_template", 0, screenshot_path="/tmp/existing.png"))
+        self.assertTrue(click_on_template("my_template", SESSION, screenshot_path="/tmp/existing.png"))
         self.take_screenshot.assert_not_called()
         self.find_center.assert_called_once()
         args, kwargs = self.find_center.call_args
         self.assertEqual(args[1], "/tmp/existing.png")
-        self.click_coords.assert_called_once_with(50, 60, 0, delay=CLICK_DELAY)
+        self.click_coords.assert_called_once_with(50, 60, SESSION, delay=CLICK_DELAY)
 
     def test_gray_variant_uses_gray_matching(self):
         """The gray flag selects gray-scale matching on the unified finder."""
         self.find_center.return_value = (True, (10, 20))
-        self.assertTrue(click_on_template("my_template", 0, gray=True, delay=0.5))
-        self.click_coords.assert_called_once_with(10, 20, 0, delay=0.5)
+        self.assertTrue(click_on_template("my_template", SESSION, gray=True, delay=0.5))
+        self.click_coords.assert_called_once_with(10, 20, SESSION, delay=0.5)
         self.find_center.assert_called_once()
         _args, kwargs = self.find_center.call_args
         self.assertTrue(kwargs.get("grayscale"))
@@ -780,26 +783,26 @@ class TestClickOnTemplate(unittest.TestCase):
     def test_min_saturation_is_forwarded_to_the_finder(self):
         """The color guard is passed through to the template finder."""
         self.find_center.return_value = (True, (10, 20))
-        self.assertTrue(click_on_template("my_template", 0, min_saturation=42))
+        self.assertTrue(click_on_template("my_template", SESSION, min_saturation=42))
         _args, kwargs = self.find_center.call_args
         self.assertEqual(kwargs.get("min_saturation"), 42)
-        self.click_coords.assert_called_once_with(10, 20, 0, delay=CLICK_DELAY)
+        self.click_coords.assert_called_once_with(10, 20, SESSION, delay=CLICK_DELAY)
 
     def test_resolves_roi_name(self):
         """An ROI name is resolved via get_roi before searching."""
         self.find_center.return_value = (True, (10, 20))
         with patch("wosutil.tool.tasks.interactions.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
-            self.assertTrue(click_on_template("my_template", 0, roi="my_roi"))
+            self.assertTrue(click_on_template("my_template", SESSION, roi="my_roi"))
         get_roi.assert_called_once_with("my_roi")
         self.find_center.assert_called_once()
         _args, kwargs = self.find_center.call_args
         self.assertEqual(kwargs.get("roi"), (1, 2, 3, 4))
-        self.click_coords.assert_called_once_with(10, 20, 0, delay=CLICK_DELAY)
+        self.click_coords.assert_called_once_with(10, 20, SESSION, delay=CLICK_DELAY)
 
     def test_returns_false_when_roi_name_missing(self):
         """A missing ROI name fails without taking a screenshot."""
         with patch("wosutil.tool.tasks.interactions.get_roi", return_value=None):
-            self.assertFalse(click_on_template("my_template", 0, roi="missing_roi"))
+            self.assertFalse(click_on_template("my_template", SESSION, roi="missing_roi"))
         self.take_screenshot.assert_not_called()
         self.find_center.assert_not_called()
         self.click_coords.assert_not_called()
@@ -808,9 +811,9 @@ class TestClickOnTemplate(unittest.TestCase):
         """Multiple clicks reuse one template match and one screenshot."""
         self.find_center.return_value = (True, (50, 60))
 
-        self.assertTrue(click_on_template("my_template", 0, roi=(1, 2, 3, 4), delay=0.1, clicks=10))
+        self.assertTrue(click_on_template("my_template", SESSION, roi=(1, 2, 3, 4), delay=0.1, clicks=10))
 
-        self.take_screenshot.assert_called_once_with(0)
+        self.take_screenshot.assert_called_once_with(SESSION)
         self.find_center.assert_called_once_with(
             "/tmp/template.png",
             "/tmp/shot.png",
@@ -820,13 +823,13 @@ class TestClickOnTemplate(unittest.TestCase):
             min_saturation=None,
         )
         self.assertEqual(self.click_coords.call_count, 10)
-        self.assertTrue(all(call_args == call(50, 60, 0, delay=0.1) for call_args in self.click_coords.call_args_list))
+        self.assertTrue(all(call_args == call(50, 60, SESSION, delay=0.1) for call_args in self.click_coords.call_args_list))
 
     def test_single_click_by_default(self):
         """Omitting clicks preserves the original single-click behavior."""
         self.find_center.return_value = (True, (50, 60))
 
-        self.assertTrue(click_on_template("my_template", 0, delay=0.1))
+        self.assertTrue(click_on_template("my_template", SESSION, delay=0.1))
 
         self.assertEqual(self.click_coords.call_count, 1)
 
@@ -864,18 +867,18 @@ class TestClickIntelTemplate(unittest.TestCase):
         self.click_on_template.return_value = False
         self.click_first_found_template.return_value = "intel_beast"
 
-        result = _click_intel_template(0, [("intel_beast", True)])
+        result = _click_intel_template(SESSION, [("intel_beast", True)])
 
         self.assertEqual(result, "intel_beast")
         self.click_on_template.assert_called_once_with(
             "intel_claim_all",
-            0,
+            SESSION,
             roi="intel_buttons",
             screenshot_path="/tmp/shot.png",
             min_saturation=INTEL_CLAIM_ALL_MIN_SATURATION,
         )
         self.back_button.assert_not_called()
-        self.click_first_found_template.assert_called_once_with(0, [("intel_beast", True)], roi="intel", screenshot_path="/tmp/shot.png")
+        self.click_first_found_template.assert_called_once_with(SESSION, [("intel_beast", True)], roi="intel", screenshot_path="/tmp/shot.png")
         self.delete_screenshot.assert_called_once_with("/tmp/shot.png")
 
     def test_claim_all_retakes_screenshot_after_claiming(self):
@@ -883,10 +886,10 @@ class TestClickIntelTemplate(unittest.TestCase):
         self.click_on_template.return_value = True
         self.take_screenshot.side_effect = ["/tmp/shot1.png", "/tmp/shot2.png"]
 
-        _click_intel_template(0, ["intel_survivor"])
+        _click_intel_template(SESSION, ["intel_survivor"])
 
-        self.back_button.assert_called_once_with(0)
-        self.click_first_found_template.assert_called_once_with(0, ["intel_survivor"], roi="intel", screenshot_path="/tmp/shot2.png")
+        self.back_button.assert_called_once_with(SESSION)
+        self.click_first_found_template.assert_called_once_with(SESSION, ["intel_survivor"], roi="intel", screenshot_path="/tmp/shot2.png")
         self.delete_screenshot.assert_any_call("/tmp/shot1.png")
         self.delete_screenshot.assert_any_call("/tmp/shot2.png")
 
@@ -958,13 +961,13 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", side_effect=[(8, (100, 200)), (0, (100, 200))]) as read_button,
             patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
-            result = execute_all_intel_missions(0)
+            result = execute_all_intel_missions(SESSION)
 
         self.assertTrue(result)
         self.assertEqual(take_screenshot.call_count, 2)
-        self.assertEqual(claim_rewards.call_args_list, [call(0, "/tmp/shot1.png"), call(0, "/tmp/shot2.png")])
+        self.assertEqual(claim_rewards.call_args_list, [call(SESSION, "/tmp/shot1.png"), call(SESSION, "/tmp/shot2.png")])
         self.assertEqual(read_button.call_args_list, [call("/tmp/shot1.png"), call("/tmp/shot2.png")])
-        click.assert_called_once_with(100, 200, 0, delay=INTEL_EXECUTE_ALL_WAIT_SECONDS)
+        click.assert_called_once_with(100, 200, SESSION, delay=INTEL_EXECUTE_ALL_WAIT_SECONDS)
         self.assertEqual(delete_screenshot.call_args_list, [call("/tmp/shot1.png"), call("/tmp/shot2.png")])
 
     def test_repeats_after_claiming_more_missions(self):
@@ -976,12 +979,12 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", side_effect=[(8, (100, 200)), (5, (300, 400)), (0, (300, 400))]),
             patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
-            result = execute_all_intel_missions(0)
+            result = execute_all_intel_missions(SESSION)
 
         self.assertTrue(result)
         self.assertEqual(take_screenshot.call_count, 3)
         self.assertEqual(claim_rewards.call_count, 3)
-        self.assertEqual(click.call_args_list, [call(100, 200, 0, delay=INTEL_EXECUTE_ALL_WAIT_SECONDS), call(300, 400, 0, delay=INTEL_EXECUTE_ALL_WAIT_SECONDS)])
+        self.assertEqual(click.call_args_list, [call(100, 200, SESSION, delay=INTEL_EXECUTE_ALL_WAIT_SECONDS), call(300, 400, SESSION, delay=INTEL_EXECUTE_ALL_WAIT_SECONDS)])
 
     def test_stops_after_the_round_cap(self):
         """An always-available button cannot keep the task looping forever."""
@@ -993,7 +996,7 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", return_value=(8, (100, 200))),
             patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
-            result = execute_all_intel_missions(0)
+            result = execute_all_intel_missions(SESSION)
 
         self.assertTrue(result)
         self.assertEqual(click.call_count, INTEL_EXECUTE_ALL_MAX_ROUNDS)
@@ -1007,10 +1010,10 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", return_value=(0, (100, 200))),
             patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
-            result = execute_all_intel_missions(0)
+            result = execute_all_intel_missions(SESSION)
 
         self.assertTrue(result)
-        claim_rewards.assert_called_once_with(0, "/tmp/shot.png")
+        claim_rewards.assert_called_once_with(SESSION, "/tmp/shot.png")
         click.assert_not_called()
 
     def test_skips_the_click_when_the_button_is_missing(self):
@@ -1022,7 +1025,7 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button", return_value=(None, None)),
             patch("wosutil.tool.tasks.tasks.intel.click_on_coordinates") as click,
         ):
-            result = execute_all_intel_missions(0)
+            result = execute_all_intel_missions(SESSION)
 
         self.assertTrue(result)
         click.assert_not_called()
@@ -1035,7 +1038,7 @@ class TestExecuteAllIntelMissions(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.intel._claim_intel_rewards", return_value=None),
             patch("wosutil.tool.tasks.tasks.intel._read_execute_all_button") as read_button,
         ):
-            result = execute_all_intel_missions(0)
+            result = execute_all_intel_missions(SESSION)
 
         self.assertFalse(result)
         read_button.assert_not_called()
@@ -1058,46 +1061,46 @@ class TestClickFirstFoundTemplate(unittest.TestCase):
     def test_returns_first_clicked_template(self):
         """The first matching template (with its gray flag) is clicked."""
         self.click_template.side_effect = [False, True]
-        result = click_first_found_template(0, [("first", True), "second"], roi=(1, 2, 3, 4), delay=2.0)
+        result = click_first_found_template(SESSION, [("first", True), "second"], roi=(1, 2, 3, 4), delay=2.0)
         self.assertEqual(result, "second")
         self.click_template.assert_has_calls(
             [
-                call("first", 0, roi=(1, 2, 3, 4), delay=2.0, gray=True, screenshot_path="/tmp/shot.png"),
-                call("second", 0, roi=(1, 2, 3, 4), delay=2.0, gray=False, screenshot_path="/tmp/shot.png"),
+                call("first", SESSION, roi=(1, 2, 3, 4), delay=2.0, gray=True, screenshot_path="/tmp/shot.png"),
+                call("second", SESSION, roi=(1, 2, 3, 4), delay=2.0, gray=False, screenshot_path="/tmp/shot.png"),
             ]
         )
 
     def test_takes_single_screenshot_for_all_templates(self):
         """Only one screenshot is captured for the whole template list."""
         self.click_template.side_effect = [False, False, True]
-        click_first_found_template(0, ["a", "b", "c"])
-        self.take_screenshot.assert_called_once_with(0)
+        click_first_found_template(SESSION, ["a", "b", "c"])
+        self.take_screenshot.assert_called_once_with(SESSION)
 
     def test_returns_none_when_nothing_found(self):
         """None is returned when no template matches."""
         self.click_template.return_value = False
-        self.assertIsNone(click_first_found_template(0, ["a", "b"]))
-        self.take_screenshot.assert_called_once_with(0)
+        self.assertIsNone(click_first_found_template(SESSION, ["a", "b"]))
+        self.take_screenshot.assert_called_once_with(SESSION)
 
     def test_returns_none_when_screenshot_fails(self):
         """None is returned when the screenshot cannot be captured."""
         self.take_screenshot.return_value = None
-        self.assertIsNone(click_first_found_template(0, ["a", "b"]))
+        self.assertIsNone(click_first_found_template(SESSION, ["a", "b"]))
         self.click_template.assert_not_called()
 
     def test_resolves_roi_name(self):
         """An ROI name is resolved once and the tuple is forwarded."""
         self.click_template.side_effect = [True]
         with patch("wosutil.tool.tasks.interactions.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
-            result = click_first_found_template(0, ["a"], roi="my_roi")
+            result = click_first_found_template(SESSION, ["a"], roi="my_roi")
         self.assertEqual(result, "a")
         get_roi.assert_called_once_with("my_roi")
-        self.click_template.assert_called_once_with("a", 0, roi=(1, 2, 3, 4), delay=CLICK_DELAY, gray=False, screenshot_path="/tmp/shot.png")
+        self.click_template.assert_called_once_with("a", SESSION, roi=(1, 2, 3, 4), delay=CLICK_DELAY, gray=False, screenshot_path="/tmp/shot.png")
 
     def test_returns_none_when_roi_name_missing(self):
         """A missing ROI name fails without taking a screenshot."""
         with patch("wosutil.tool.tasks.interactions.get_roi", return_value=None):
-            self.assertIsNone(click_first_found_template(0, ["a"], roi="missing_roi"))
+            self.assertIsNone(click_first_found_template(SESSION, ["a"], roi="missing_roi"))
         self.take_screenshot.assert_not_called()
         self.click_template.assert_not_called()
 
@@ -1121,56 +1124,56 @@ class TestClickOnText(unittest.TestCase):
     def test_clicks_text_center(self):
         """The center of the found text is clicked."""
         self.find_center.return_value = (True, (50, 60))
-        self.assertTrue(click_on_text("Tundra Trek", 0, delay=1.5))
-        self.find_center.assert_called_once_with("/tmp/shot.png", "Tundra Trek", roi=None, instance_index=0, debug_label="click_text_Tundra Trek", last=False)
-        self.click_coords.assert_called_once_with(50, 60, 0, delay=1.5)
+        self.assertTrue(click_on_text("Tundra Trek", SESSION, delay=1.5))
+        self.find_center.assert_called_once_with("/tmp/shot.png", "Tundra Trek", roi=None, session=SESSION, debug_label="click_text_Tundra Trek", last=False)
+        self.click_coords.assert_called_once_with(50, 60, SESSION, delay=1.5)
 
     def test_clicks_lowest_occurrence_when_last(self):
         """The last flag asks for the lowest occurrence of the text."""
         self.find_center.return_value = (True, (10, 20))
-        self.assertTrue(click_on_text("Pet Adventure", 0, last=True))
-        self.find_center.assert_called_once_with("/tmp/shot.png", "Pet Adventure", roi=None, instance_index=0, debug_label="click_text_Pet Adventure", last=True)
-        self.click_coords.assert_called_once_with(10, 20, 0, delay=CLICK_DELAY)
+        self.assertTrue(click_on_text("Pet Adventure", SESSION, last=True))
+        self.find_center.assert_called_once_with("/tmp/shot.png", "Pet Adventure", roi=None, session=SESSION, debug_label="click_text_Pet Adventure", last=True)
+        self.click_coords.assert_called_once_with(10, 20, SESSION, delay=CLICK_DELAY)
 
     def test_returns_false_when_not_found(self):
         """No click happens when the text is not found."""
         self.find_center.return_value = (False, None)
-        self.assertFalse(click_on_text("Missing", 0))
+        self.assertFalse(click_on_text("Missing", SESSION))
         self.click_coords.assert_not_called()
 
     def test_returns_false_without_screenshot(self):
         """No click happens when a screenshot cannot be taken."""
         self.take_screenshot.return_value = None
-        self.assertFalse(click_on_text("City", 0))
+        self.assertFalse(click_on_text("City", SESSION))
         self.find_center.assert_not_called()
 
     def test_reuses_provided_screenshot(self):
         """A provided screenshot is reused and not deleted."""
         self.find_center.return_value = (True, (10, 20))
-        self.assertTrue(click_on_text("City", 0, screenshot_path="/tmp/existing.png"))
+        self.assertTrue(click_on_text("City", SESSION, screenshot_path="/tmp/existing.png"))
         self.take_screenshot.assert_not_called()
         self.delete_temp_screenshot.assert_not_called()
-        self.click_coords.assert_called_once_with(10, 20, 0, delay=CLICK_DELAY)
+        self.click_coords.assert_called_once_with(10, 20, SESSION, delay=CLICK_DELAY)
 
     def test_deletes_owned_screenshot(self):
         """The screenshot captured by the helper is deleted afterwards."""
         self.find_center.return_value = (True, (10, 20))
-        self.assertTrue(click_on_text("City", 0))
+        self.assertTrue(click_on_text("City", SESSION))
         self.delete_temp_screenshot.assert_called_once_with("/tmp/shot.png")
 
     def test_resolves_roi_name(self):
         """An ROI name is resolved via get_roi before searching."""
         self.find_center.return_value = (True, (10, 20))
         with patch("wosutil.tool.tasks.interactions.get_roi", return_value=(1, 2, 3, 4)) as get_roi:
-            self.assertTrue(click_on_text("City", 0, roi="my_roi"))
+            self.assertTrue(click_on_text("City", SESSION, roi="my_roi"))
         get_roi.assert_called_once_with("my_roi")
-        self.find_center.assert_called_once_with("/tmp/shot.png", "City", roi=(1, 2, 3, 4), instance_index=0, debug_label="click_text_City", last=False)
-        self.click_coords.assert_called_once_with(10, 20, 0, delay=CLICK_DELAY)
+        self.find_center.assert_called_once_with("/tmp/shot.png", "City", roi=(1, 2, 3, 4), session=SESSION, debug_label="click_text_City", last=False)
+        self.click_coords.assert_called_once_with(10, 20, SESSION, delay=CLICK_DELAY)
 
     def test_returns_false_when_roi_name_missing(self):
         """A missing ROI name fails without taking a screenshot."""
         with patch("wosutil.tool.tasks.interactions.get_roi", return_value=None):
-            self.assertFalse(click_on_text("City", 0, roi="missing_roi"))
+            self.assertFalse(click_on_text("City", SESSION, roi="missing_roi"))
         self.take_screenshot.assert_not_called()
         self.find_center.assert_not_called()
         self.click_coords.assert_not_called()
@@ -1192,23 +1195,23 @@ class TestClickOnSidemenuText(unittest.TestCase):
 
     def test_clicks_without_scrolling_when_visible(self):
         """A visible entry is clicked without scrolling the menu."""
-        self.assertTrue(click_on_sidemenu_text(0, "Tundra Trek", delay=1.0))
-        self.click_text.assert_called_once_with("Tundra Trek", 0, roi="sidemenu", delay=1.0, last=False)
+        self.assertTrue(click_on_sidemenu_text(SESSION, "Tundra Trek", delay=1.0))
+        self.click_text.assert_called_once_with("Tundra Trek", SESSION, roi="sidemenu", delay=1.0, last=False)
         self.scroll_screen.assert_not_called()
 
     def test_scrolls_and_searches_again_when_missing(self):
         """A missing entry is searched again after one scroll."""
         self.click_text.side_effect = [False, True]
-        self.assertTrue(click_on_sidemenu_text(0, "Tree", delay=4, last=True))
+        self.assertTrue(click_on_sidemenu_text(SESSION, "Tree", delay=4, last=True))
         self.assertEqual(self.click_text.call_count, 2)
-        self.click_text.assert_called_with("Tree", 0, roi="sidemenu", delay=4, last=True)
+        self.click_text.assert_called_with("Tree", SESSION, roi="sidemenu", delay=4, last=True)
         self.scroll_screen.assert_called_once_with(
             SIDEMENU_SCROLL_START[0],
             SIDEMENU_SCROLL_START[1],
             SIDEMENU_SCROLL_END[0],
             SIDEMENU_SCROLL_END[1],
             SIDEMENU_SCROLL_DURATION_MS,
-            0,
+            SESSION,
             hold_end_ms=SIDEMENU_SCROLL_HOLD_END_MS,
             delay=1.0,
         )
@@ -1216,7 +1219,7 @@ class TestClickOnSidemenuText(unittest.TestCase):
     def test_returns_false_after_last_scroll(self):
         """The helper fails when the entry is still missing after the extra scroll."""
         self.click_text.return_value = False
-        self.assertFalse(click_on_sidemenu_text(0, "Missing"))
+        self.assertFalse(click_on_sidemenu_text(SESSION, "Missing"))
         self.assertEqual(self.click_text.call_count, 2)
         self.assertEqual(self.scroll_screen.call_count, 1)
 
@@ -1242,7 +1245,7 @@ class TestIsGameOnScreen(unittest.TestCase):
         self.get_template_path.return_value = "/tmp/intel_screen.png"
         self.get_roi.return_value = (0, 0, 324, 98)
         self.find_template.return_value = (True, (100, 30))
-        self.assertTrue(is_game_on_screen(0, "intel_screen", "intel_screen"))
+        self.assertTrue(is_game_on_screen(SESSION, "intel_screen", "intel_screen"))
         self.get_template_path.assert_called_once_with("intel_screen")
         self.get_roi.assert_called_once_with("intel_screen")
         self.find_template.assert_called_once_with("/tmp/intel_screen.png", "/tmp/shot.png", threshold=SCREEN_CHECK_THRESHOLD, roi=(0, 0, 324, 98))
@@ -1251,7 +1254,7 @@ class TestIsGameOnScreen(unittest.TestCase):
         """The check fails when the template path is not configured."""
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.get_template_path.return_value = None
-        self.assertFalse(is_game_on_screen(0, "intel_screen", "intel_screen"))
+        self.assertFalse(is_game_on_screen(SESSION, "intel_screen", "intel_screen"))
         self.find_template.assert_not_called()
 
 
@@ -1285,11 +1288,11 @@ class TestKillIntelBeast(unittest.TestCase):
         self.click_intel_template.return_value = "intel_fcbeast"
         self.kill_beast.return_value = 40
 
-        result = kill_intel_beast(0)
+        result = kill_intel_beast(SESSION)
 
         self.assertEqual(result, 40)
         self.click_intel_template.assert_called_once()
-        self.click_on_coordinates.assert_called_with(360, 908, 0)
+        self.click_on_coordinates.assert_called_with(360, 908, SESSION)
         self.click_on_template.assert_called_once()
         self.back_button.assert_not_called()
 
@@ -1297,7 +1300,7 @@ class TestKillIntelBeast(unittest.TestCase):
         """No beast found returns None without attacking."""
         self.click_intel_template.return_value = None
 
-        result = kill_intel_beast(0)
+        result = kill_intel_beast(SESSION)
 
         self.assertIsNone(result)
         self.kill_beast.assert_not_called()
@@ -1308,19 +1311,19 @@ class TestKillIntelBeast(unittest.TestCase):
         self.click_intel_template.return_value = "intel_fcbeast"
         self.kill_beast.side_effect = [None, 60]
 
-        result = kill_intel_beast(0)
+        result = kill_intel_beast(SESSION)
 
         self.assertEqual(result, 60)
         self.assertEqual(self.kill_beast.call_count, 2)
         self.assertEqual(self.click_intel_template.call_count, 2)
-        self.back_button.assert_called_once_with(0)
+        self.back_button.assert_called_once_with(SESSION)
 
     def test_gives_up_after_max_retries(self):
         """The attack is skipped after INTEL_BEAST_MAX_RETRIES failed confirmations."""
         self.click_intel_template.return_value = "intel_fcbeast"
         self.kill_beast.return_value = None
 
-        result = kill_intel_beast(0)
+        result = kill_intel_beast(SESSION)
 
         self.assertIsNone(result)
         self.assertEqual(self.kill_beast.call_count, INTEL_BEAST_MAX_RETRIES)
@@ -1338,16 +1341,15 @@ class TestEnsureCityScreenNotInstalled(unittest.TestCase):
             patch("wosutil.tool.tasks.navigation.is_wos_running", return_value=False),
             patch("wosutil.tool.tasks.navigation.is_wos_installed", return_value=False),
             patch("wosutil.tool.tasks.navigation.launch_and_reach_city_screen") as mock_launch,
-            patch("wosutil.tool.tasks.navigation.get_active_backend") as mock_manager,
         ):
             from wosutil.tool.tasks.navigation import ensure_city_screen
 
-            result = ensure_city_screen(0)
+            result = ensure_city_screen(SESSION)
 
         self.assertFalse(result)
         mock_launch.assert_not_called()
-        mock_manager.return_value.stop_instance.assert_not_called()
-        mock_manager.return_value.start_instance.assert_not_called()
+        SESSION.backend.stop_instance.assert_not_called()
+        SESSION.backend.start_instance.assert_not_called()
 
 
 class TestPickValidRally(unittest.TestCase):
@@ -1435,10 +1437,10 @@ class TestGoAllianceTab(unittest.TestCase):
             patch("wosutil.tool.tasks.navigation.ensure_city_screen") as ensure_city,
             patch("wosutil.tool.tasks.navigation.click_on") as click_on,
         ):
-            result = go_alliance_tab(0)
+            result = go_alliance_tab(SESSION)
 
         self.assertTrue(result)
-        click_on.assert_called_once_with("alliance", 0, delay=1.5)
+        click_on.assert_called_once_with("alliance", SESSION, delay=1.5)
         ensure_city.assert_not_called()
         is_world.assert_not_called()
 
@@ -1450,10 +1452,10 @@ class TestGoAllianceTab(unittest.TestCase):
             patch("wosutil.tool.tasks.navigation.ensure_city_screen") as ensure_city,
             patch("wosutil.tool.tasks.navigation.click_on") as click_on,
         ):
-            result = go_alliance_tab(0)
+            result = go_alliance_tab(SESSION)
 
         self.assertTrue(result)
-        click_on.assert_called_once_with("alliance", 0, delay=1.5)
+        click_on.assert_called_once_with("alliance", SESSION, delay=1.5)
         ensure_city.assert_not_called()
 
     def test_ensures_city_screen_when_on_neither_screen(self):
@@ -1464,11 +1466,11 @@ class TestGoAllianceTab(unittest.TestCase):
             patch("wosutil.tool.tasks.navigation.ensure_city_screen", return_value=True) as ensure_city,
             patch("wosutil.tool.tasks.navigation.click_on") as click_on,
         ):
-            result = go_alliance_tab(0)
+            result = go_alliance_tab(SESSION)
 
         self.assertTrue(result)
-        ensure_city.assert_called_once_with(0)
-        click_on.assert_called_once_with("alliance", 0, delay=1.5)
+        ensure_city.assert_called_once_with(SESSION)
+        click_on.assert_called_once_with("alliance", SESSION, delay=1.5)
 
     def test_returns_false_when_city_screen_unreachable(self):
         """When the city screen cannot be reached it returns False without clicking."""
@@ -1478,7 +1480,7 @@ class TestGoAllianceTab(unittest.TestCase):
             patch("wosutil.tool.tasks.navigation.ensure_city_screen", return_value=False),
             patch("wosutil.tool.tasks.navigation.click_on") as click_on,
         ):
-            result = go_alliance_tab(0)
+            result = go_alliance_tab(SESSION)
 
         self.assertFalse(result)
         click_on.assert_not_called()
@@ -1490,16 +1492,16 @@ class TestGoRallyTab(unittest.TestCase):
     def test_opens_alliance_then_rally_tabs(self):
         """It opens the alliance tab and clicks twice to reach the rally tab."""
         with patch("wosutil.tool.tasks.navigation.go_alliance_tab", return_value=True) as go_alliance, patch("wosutil.tool.tasks.navigation.click_on_coordinates") as click_coords:
-            result = go_rally_tab(0)
+            result = go_rally_tab(SESSION)
 
         self.assertTrue(result)
-        go_alliance.assert_called_once_with(0)
-        click_coords.assert_has_calls([call(196, 665, 0), call(130, 130, 0)])
+        go_alliance.assert_called_once_with(SESSION)
+        click_coords.assert_has_calls([call(196, 665, SESSION), call(130, 130, SESSION)])
 
     def test_returns_false_when_alliance_tab_fails(self):
         """When the alliance tab cannot be reached it returns False without clicking."""
         with patch("wosutil.tool.tasks.navigation.go_alliance_tab", return_value=False), patch("wosutil.tool.tasks.navigation.click_on_coordinates") as click_coords:
-            result = go_rally_tab(0)
+            result = go_rally_tab(SESSION)
 
         self.assertFalse(result)
         click_coords.assert_not_called()
@@ -1542,22 +1544,22 @@ class TestJoinBearRally(unittest.TestCase):
     def test_joins_valid_rally_and_returns_timer_plus_margin(self):
         """A valid rally is joined with the given march and the cooldown is returned."""
         with patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=1000.0):
-            result = join_bear_rally(0, 5)
+            result = join_bear_rally(SESSION, 5)
 
         self.assertEqual(result, 156 + BEAR_RALLY_MARGIN_SECONDS)
-        self.go_rally_tab.assert_called_once_with(0)
-        self.click_coords.assert_any_call(642, 392, 0, delay=0.8)
-        self.select_march.assert_called_once_with(0, 5)
-        self.send_march.assert_called_once_with(0)
+        self.go_rally_tab.assert_called_once_with(SESSION)
+        self.click_coords.assert_any_call(642, 392, SESSION, delay=0.8)
+        self.select_march.assert_called_once_with(SESSION, 5)
+        self.send_march.assert_called_once_with(SESSION)
         self.assertEqual(self.back_button.call_count, 2)
-        self.back_button.assert_called_with(0)
+        self.back_button.assert_called_with(SESSION)
         self.sleep.assert_not_called()
 
     def test_retries_when_no_valid_rally(self):
         """Without a valid rally the panel is closed and it retries after the wait."""
         self.read_countdowns.side_effect = [[], [(156, (479, 208, 203, 25))]]
         with patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=1000.0):
-            result = join_bear_rally(0, 3)
+            result = join_bear_rally(SESSION, 3)
 
         self.assertEqual(result, 156 + BEAR_RALLY_MARGIN_SECONDS)
         self.sleep.assert_any_call(BEAR_RALLY_RETRY_SECONDS)
@@ -1565,26 +1567,26 @@ class TestJoinBearRally(unittest.TestCase):
         self.assertEqual(self.read_countdowns.call_count, 2)
         # Two backs to close the panel without rallies, two more after sending.
         self.assertEqual(self.back_button.call_count, 4)
-        self.back_button.assert_called_with(0)
+        self.back_button.assert_called_with(SESSION)
 
     def test_returns_none_when_no_troops(self):
         """When send_march reports no troops the join is skipped."""
         self.send_march.return_value = False
         with patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=1000.0):
-            result = join_bear_rally(0, 3)
+            result = join_bear_rally(SESSION, 3)
 
         self.assertIsNone(result)
-        self.send_march.assert_called_once_with(0)
+        self.send_march.assert_called_once_with(SESSION)
         self.assertEqual(self.back_button.call_count, 3)
 
     def test_retries_when_send_march_screen_not_confirmed(self):
         """When the Deploy screen never opens the join is retried, not counted as sent."""
         self.send_march.side_effect = [None, 60]
         with patch("wosutil.tool.tasks.tasks.bear_trap.time.time", return_value=1000.0):
-            result = join_bear_rally(0, 3)
+            result = join_bear_rally(SESSION, 3)
 
         self.assertEqual(result, 156 + BEAR_RALLY_MARGIN_SECONDS)
-        self.send_march.assert_has_calls([call(0), call(0)])
+        self.send_march.assert_has_calls([call(SESSION), call(SESSION)])
         self.sleep.assert_any_call(BEAR_RALLY_RETRY_SECONDS)
         self.assertEqual(self.go_rally_tab.call_count, 2)
         self.assertEqual(self.click_coords.call_count, 2)
@@ -1624,24 +1626,24 @@ class TestCallBearRally(unittest.TestCase):
 
     def test_calls_rally_and_returns_double_march_time_plus_prep(self):
         """A successful rally returns march time x2 plus the preparation time."""
-        result = call_bear_rally(0)
+        result = call_bear_rally(SESSION)
 
         self.assertEqual(result, 60 * 2 + BEAR_TRAP_OWN_RALLY_PREP_SECONDS)
-        self.ensure_world.assert_called_once_with(0)
-        self.click_template.assert_any_call("bear_trap_icon", 0, delay=2.0)
-        self.click_template.assert_any_call("bear_trap_rally", 0, delay=0.8)
-        self.click_coords.assert_called_once_with(360, 812, 0, delay=0.8)
-        self.select_march.assert_called_once_with(0, 4)
-        self.send_march.assert_called_once_with(0)
+        self.ensure_world.assert_called_once_with(SESSION)
+        self.click_template.assert_any_call("bear_trap_icon", SESSION, delay=2.0)
+        self.click_template.assert_any_call("bear_trap_rally", SESSION, delay=0.8)
+        self.click_coords.assert_called_once_with(360, 812, SESSION, delay=0.8)
+        self.select_march.assert_called_once_with(SESSION, 4)
+        self.send_march.assert_called_once_with(SESSION)
         self.back_button.assert_not_called()
 
     def test_returns_none_when_not_on_world_screen(self):
         """Without the world screen the rally is not attempted."""
         self.ensure_world.return_value = False
-        result = call_bear_rally(0)
+        result = call_bear_rally(SESSION)
 
         self.assertIsNone(result)
-        self.ensure_world.assert_called_once_with(0)
+        self.ensure_world.assert_called_once_with(SESSION)
         self.click_template.assert_not_called()
         self.click_coords.assert_not_called()
         self.select_march.assert_not_called()
@@ -1650,7 +1652,7 @@ class TestCallBearRally(unittest.TestCase):
     def test_returns_none_when_icon_not_found(self):
         """Without the bear trap icon the rally is not attempted."""
         self.click_template.side_effect = [False]
-        result = call_bear_rally(0)
+        result = call_bear_rally(SESSION)
 
         self.assertIsNone(result)
         self.click_coords.assert_not_called()
@@ -1660,27 +1662,27 @@ class TestCallBearRally(unittest.TestCase):
     def test_returns_none_when_rally_button_not_found(self):
         """Without the rally button the panel is closed and the call is skipped."""
         self.click_template.side_effect = [True, False]
-        result = call_bear_rally(0)
+        result = call_bear_rally(SESSION)
 
         self.assertIsNone(result)
         self.click_coords.assert_not_called()
-        self.back_button.assert_called_once_with(0)
+        self.back_button.assert_called_once_with(SESSION)
 
     def test_returns_false_without_troops(self):
         """When send_march reports no troops the call is skipped."""
         self.send_march.return_value = False
-        result = call_bear_rally(0)
+        result = call_bear_rally(SESSION)
 
         self.assertFalse(result)
-        self.back_button.assert_called_once_with(0)
+        self.back_button.assert_called_once_with(SESSION)
 
     def test_returns_none_when_send_march_screen_not_confirmed(self):
         """When the Deploy screen never opens the call is retried later."""
         self.send_march.return_value = None
-        result = call_bear_rally(0)
+        result = call_bear_rally(SESSION)
 
         self.assertIsNone(result)
-        self.back_button.assert_called_once_with(0)
+        self.back_button.assert_called_once_with(SESSION)
 
 
 class TestLaunchAndReachCityScreen(unittest.TestCase):
@@ -1691,7 +1693,7 @@ class TestLaunchAndReachCityScreen(unittest.TestCase):
         self.patches = [
             patch("wosutil.tool.tasks.navigation.force_stop_game"),
             patch("wosutil.tool.tasks.navigation.launch_game_activity"),
-            patch("wosutil.tool.tasks.navigation.stop_signal.wait", return_value=False),
+            patch.object(SESSION.runtime.stop_signal, "wait", return_value=False),
             patch("wosutil.tool.tasks.navigation.is_wos_running", return_value=True),
             patch("wosutil.tool.tasks.navigation.is_game_on_city_screen", return_value=False),
             patch("wosutil.tool.tasks.navigation.is_game_on_world_screen", return_value=False),
@@ -1711,33 +1713,44 @@ class TestLaunchAndReachCityScreen(unittest.TestCase):
         from wosutil.tool.tasks.navigation import is_game_on_city_screen, launch_and_reach_city_screen, press_android_back_button
 
         is_game_on_city_screen.side_effect = [False, True]
-        result = launch_and_reach_city_screen(0)
+        result = launch_and_reach_city_screen(SESSION)
 
         self.assertTrue(result)
         self.assertEqual(is_game_on_city_screen.call_count, 2)
-        press_android_back_button.assert_called_once_with(0)
+        press_android_back_button.assert_called_once_with(SESSION)
 
     def test_aborts_when_process_disappears(self):
         """A missing game process fails the launch immediately."""
         from wosutil.tool.tasks.navigation import is_wos_running, launch_and_reach_city_screen
 
         is_wos_running.return_value = False
-        self.assertFalse(launch_and_reach_city_screen(0))
+        self.assertFalse(launch_and_reach_city_screen(SESSION))
+
+    def test_aborts_during_wait_when_stop_is_requested(self):
+        """A long wait checks the runtime's shared stop signal."""
+        from wosutil.stop import StopSignal, ToolStopped
+        from wosutil.tool.tasks.navigation import launch_and_reach_city_screen
+
+        stop = StopSignal()
+        stop.set()
+        session = make_session(0, stop_signal=stop)
+        with self.assertRaises(ToolStopped):
+            launch_and_reach_city_screen(session)
 
     def test_switches_from_world_screen(self):
         """A world screen is switched back to the city instead of pressing back."""
         from wosutil.tool.tasks.navigation import go_cityworld, is_game_on_world_screen, launch_and_reach_city_screen, press_android_back_button
 
         is_game_on_world_screen.side_effect = [True] + [False] * 9
-        self.assertFalse(launch_and_reach_city_screen(0))
-        go_cityworld.assert_called_once_with(0)
+        self.assertFalse(launch_and_reach_city_screen(SESSION))
+        go_cityworld.assert_called_once_with(SESSION)
         self.assertEqual(press_android_back_button.call_count, 9)
 
     def test_gives_up_after_ten_checks(self):
         """Without a city screen the launch fails after 10 navigations."""
         from wosutil.tool.tasks.navigation import launch_and_reach_city_screen, press_android_back_button
 
-        self.assertFalse(launch_and_reach_city_screen(0))
+        self.assertFalse(launch_and_reach_city_screen(SESSION))
         self.assertEqual(press_android_back_button.call_count, 10)
 
     def test_waits_for_boot_before_navigating(self):
@@ -1747,7 +1760,7 @@ class TestLaunchAndReachCityScreen(unittest.TestCase):
         is_wos_running.side_effect = [False, False, True, True]
         is_game_on_city_screen.return_value = True
 
-        self.assertTrue(launch_and_reach_city_screen(0))
+        self.assertTrue(launch_and_reach_city_screen(SESSION))
         self.assertGreaterEqual(is_wos_running.call_count, 3)
         press_android_back_button.assert_not_called()
 
@@ -1757,7 +1770,7 @@ class TestLaunchAndReachCityScreen(unittest.TestCase):
 
         is_wos_running.return_value = False
 
-        self.assertFalse(launch_and_reach_city_screen(0))
+        self.assertFalse(launch_and_reach_city_screen(SESSION))
         is_game_on_city_screen.assert_not_called()
         press_android_back_button.assert_not_called()
 
@@ -1768,7 +1781,7 @@ class TestLaunchAndReachCityScreen(unittest.TestCase):
         is_wos_running.side_effect = [True, False, True, True]
         is_game_on_city_screen.return_value = True
 
-        self.assertTrue(launch_and_reach_city_screen(0))
+        self.assertTrue(launch_and_reach_city_screen(SESSION))
 
     def test_aborts_when_process_still_missing_after_recheck(self):
         """Two consecutive empty pidofs still fail the launch."""
@@ -1776,7 +1789,7 @@ class TestLaunchAndReachCityScreen(unittest.TestCase):
 
         is_wos_running.side_effect = [True, False, False]
 
-        self.assertFalse(launch_and_reach_city_screen(0))
+        self.assertFalse(launch_and_reach_city_screen(SESSION))
 
 
 if __name__ == "__main__":

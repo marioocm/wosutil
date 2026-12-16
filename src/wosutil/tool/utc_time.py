@@ -34,18 +34,10 @@ from wosutil.emulator.emulator_manager import (
     take_screenshot,
 )
 from wosutil.emulator.image_utils import read_screen_utc_time, read_words_on_image
-from wosutil.stop import stop_signal
+from wosutil.runtime import InstanceSession
 from wosutil.tool.tasks.interactions import click_on_template
 from wosutil.tool.tasks.navigation import ensure_world_screen
 from wosutil.utils import log_message
-
-# Per-instance cache of the last read game clock, with the wall-clock
-# timestamp (epoch seconds) when it was read.
-_UTC_CACHE: dict[int, tuple[tuple[int, int, int, int, int], float]] = {}
-
-# Per-instance cache of the Bear Hunt events read from the task list, as
-# (year, month, day, hour, minute) UTC tuples.
-_BEAR_HUNT_CACHE: dict[int, list[tuple[int, int, int, int, int]]] = {}
 
 UTC_SECONDS_PER_DAY = 24 * 60 * 60
 
@@ -246,16 +238,16 @@ def _task_list_uses_utc_time(panel: Image.Image) -> bool | None:
     return None
 
 
-def _take_task_list_panel_image(instance_index: int) -> Image.Image | None:
+def _take_task_list_panel_image(session: InstanceSession) -> Image.Image | None:
     """Take a screenshot and crop it to the task list panel ROI.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         PIL.Image or None: The task list panel crop, or None on failure.
     """
-    screenshot_path = take_screenshot(instance_index)
+    screenshot_path = take_screenshot(session)
     if not screenshot_path:
         return None
     try:
@@ -266,7 +258,7 @@ def _take_task_list_panel_image(instance_index: int) -> Image.Image | None:
         delete_temp_screenshot(screenshot_path)
 
 
-def _close_task_list_popups(instance_index: int) -> None:
+def _close_task_list_popups(session: InstanceSession) -> None:
     """Close the popups covering the task list panel before reading it.
 
     Some game popups open over the schedule panel and hide the UTC clock and
@@ -275,17 +267,17 @@ def _close_task_list_popups(instance_index: int) -> None:
     long as it is found, since a dismissed popup can reveal another one below.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
     """
     for _ in range(_TASK_LIST_POPUP_MAX_CLOSES):
-        stop_signal.check()
-        if not click_on_template("task_list_close_popup", instance_index, roi="task_list_close_popup", delay=1.0):
+        session.runtime.stop_signal.check()
+        if not click_on_template("task_list_close_popup", session, roi="task_list_close_popup", delay=1.0):
             return
         log_message("Closed a popup covering the task list.", level="info")
     log_message("Too many popups over the task list; stopping the close attempts.", level="warning")
 
 
-def _ensure_task_list_utc_time(instance_index: int) -> bool:
+def _ensure_task_list_utc_time(session: InstanceSession) -> bool:
     """Make sure the open task list shows the event times in UTC.
 
     The label at the top of the panel reads 'UTC Time' or 'Local Time'; when
@@ -293,14 +285,14 @@ def _ensure_task_list_utc_time(instance_index: int) -> bool:
     label is read again.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         bool: True when the panel shows UTC time, False otherwise.
     """
     for _ in range(_TASK_LIST_MODE_MAX_ATTEMPTS):
-        stop_signal.check()
-        panel = _take_task_list_panel_image(instance_index)
+        session.runtime.stop_signal.check()
+        panel = _take_task_list_panel_image(session)
         if panel is None:
             log_message("Could not take a screenshot to read the task list time mode.", level="error")
             return False
@@ -309,7 +301,7 @@ def _ensure_task_list_utc_time(instance_index: int) -> bool:
             return True
         if uses_utc is False:
             log_message("The task list shows local time; switching it to UTC time.", level="info")
-            click_on_template("task_list_time", instance_index, roi="task_list", delay=1.0)
+            click_on_template("task_list_time", session, roi="task_list", delay=1.0)
             continue
         log_message("Could not read the task list time mode label.", level="warning")
         return False
@@ -317,7 +309,7 @@ def _ensure_task_list_utc_time(instance_index: int) -> bool:
     return False
 
 
-def _read_task_list_bear_hunt_times(instance_index: int, utc: tuple[int, int, int, int, int]) -> list[tuple[int, int, int, int, int]]:
+def _read_task_list_bear_hunt_times(session: InstanceSession, utc: tuple[int, int, int, int, int]) -> list[tuple[int, int, int, int, int]]:
     """Read every 'Bear Hunt' entry of the open task list, scrolling down if needed.
 
     The list is read page by page; a scroll is repeated while new content
@@ -326,7 +318,7 @@ def _read_task_list_bear_hunt_times(instance_index: int, utc: tuple[int, int, in
     page).
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         utc (tuple): Freshly read game clock (month, day, hour, minute,
             second), used to resolve the 'Today' banner.
 
@@ -337,7 +329,7 @@ def _read_task_list_bear_hunt_times(instance_index: int, utc: tuple[int, int, in
     # The game clock shows no year; the panel is read right after syncing it,
     # so the real UTC year matches it.
     today = (time.gmtime().tm_year, utc[0], utc[1])
-    if not _ensure_task_list_utc_time(instance_index):
+    if not _ensure_task_list_utc_time(session):
         log_message("Could not confirm the task list shows UTC time; skipping the Bear Hunt schedule read.", level="warning")
         return []
 
@@ -350,7 +342,7 @@ def _read_task_list_bear_hunt_times(instance_index: int, utc: tuple[int, int, in
         _TASK_LIST_SCROLL_START[0],
         _TASK_LIST_SCROLL_START[1],
         _TASK_LIST_SCROLL_DURATION_MS,
-        instance_index,
+        session,
         hold_end_ms=_TASK_LIST_SCROLL_HOLD_MS,
         delay=_TASK_LIST_SCROLL_SETTLE_SECONDS,
     )
@@ -358,8 +350,8 @@ def _read_task_list_bear_hunt_times(instance_index: int, utc: tuple[int, int, in
     events = set()
     last_signature = None
     for scroll_index in range(_TASK_LIST_MAX_SCROLLS + 1):
-        stop_signal.check()
-        panel = _take_task_list_panel_image(instance_index)
+        session.runtime.stop_signal.check()
+        panel = _take_task_list_panel_image(session)
         if panel is None:
             break
         words = read_words_on_image(panel)
@@ -376,7 +368,7 @@ def _read_task_list_bear_hunt_times(instance_index: int, utc: tuple[int, int, in
                 _TASK_LIST_SCROLL_END[0],
                 _TASK_LIST_SCROLL_END[1],
                 _TASK_LIST_SCROLL_DURATION_MS,
-                instance_index,
+                session,
                 hold_end_ms=_TASK_LIST_SCROLL_HOLD_MS,
                 delay=_TASK_LIST_SCROLL_SETTLE_SECONDS,
             )
@@ -389,65 +381,59 @@ def _read_task_list_bear_hunt_times(instance_index: int, utc: tuple[int, int, in
     return sorted(events)
 
 
-def set_cached_utc_time(instance_index: int, utc: tuple[int, int, int, int, int] | None) -> None:
+def set_cached_utc_time(session: InstanceSession, utc: tuple[int, int, int, int, int] | None) -> None:
     """Store (or clear) the last read game clock for an instance.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         utc (tuple or None): (month, day, hour, minute, second) to cache, or
             None to remove the cached clock.
     """
     if utc is None:
-        _UTC_CACHE.pop(instance_index, None)
+        session.utc_cache = None
     else:
-        _UTC_CACHE[instance_index] = (utc, time.time())
+        session.utc_cache = (utc, time.time())
 
 
-def get_cached_utc_time(instance_index: int) -> tuple[int, int, int, int, int] | None:
+def get_cached_utc_time(session: InstanceSession) -> tuple[int, int, int, int, int] | None:
     """Return the last read game clock for an instance, or None if not read yet.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         tuple or None: (month, day, hour, minute, second) or None.
     """
-    cached = _UTC_CACHE.get(instance_index)
+    cached = session.utc_cache
     if cached is None:
         return None
     return cached[0]
 
 
-def set_cached_bear_hunt_times(instance_index: int, times: Sequence[tuple[int, int, int, int, int]]) -> None:
+def set_cached_bear_hunt_times(session: InstanceSession, times: Sequence[tuple[int, int, int, int, int]]) -> None:
     """Store the Bear Hunt event times read from the task list for an instance.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         times (list): (year, month, day, hour, minute) UTC tuples.
     """
-    _BEAR_HUNT_CACHE[instance_index] = list(times)
+    session.bear_hunt_cache = list(times)
 
 
-def get_cached_bear_hunt_times(instance_index: int) -> list[tuple[int, int, int, int, int]]:
+def get_cached_bear_hunt_times(session: InstanceSession) -> list[tuple[int, int, int, int, int]]:
     """Return the cached Bear Hunt event times for an instance.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         list: (year, month, day, hour, minute) UTC tuples, empty when the task
             list was never read (or no Bear Hunt was found).
     """
-    return list(_BEAR_HUNT_CACHE.get(instance_index, []))
+    return list(session.bear_hunt_cache)
 
 
-def clear_cached_utc_times() -> None:
-    """Clear the whole UTC clock and Bear Hunt caches."""
-    _UTC_CACHE.clear()
-    _BEAR_HUNT_CACHE.clear()
-
-
-def sync_utc_time(instance_index: int) -> bool:
+def sync_utc_time(session: InstanceSession) -> bool:
     """Reads the game clock (UTC date and time) from the world map schedule panel.
 
     The schedule panel is opened with the 'world_schedule' click, the clock is
@@ -460,32 +446,32 @@ def sync_utc_time(instance_index: int) -> bool:
     at which it takes place (see :func:`get_cached_bear_hunt_times`).
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         bool: True if the clock was read and cached, False otherwise.
     """
-    log_message(f"Attempting to sync the game UTC clock on instance {instance_index}...", level="info")
-    if not ensure_world_screen(instance_index):
+    log_message(f"Attempting to sync the game UTC clock on instance {session.index}...", level="info")
+    if not ensure_world_screen(session):
         log_message("Could not reach the world screen to read the UTC clock.", level="warning")
         return False
 
-    click_on_coordinates(*COORDINATES["world_schedule"], instance_index, delay=1.0)
-    _close_task_list_popups(instance_index)
+    click_on_coordinates(*COORDINATES["world_schedule"], session, delay=1.0)
+    _close_task_list_popups(session)
 
-    utc = read_screen_utc_time(instance_index, roi=ROI["world_schedule_utc"], debug_label="world_schedule_utc")
-    set_cached_utc_time(instance_index, utc)
+    utc = read_screen_utc_time(session, roi=ROI["world_schedule_utc"], debug_label="world_schedule_utc")
+    set_cached_utc_time(session, utc)
 
     bear_hunts: list[tuple[int, int, int, int, int]] = []
     if utc is not None:
         # Reset the previous schedule before reading the new list: the task
         # list is the single source of truth, and a hunt whose time changed
         # (or was cancelled) must not survive a fresh read.
-        set_cached_bear_hunt_times(instance_index, [])
-        bear_hunts = _read_task_list_bear_hunt_times(instance_index, utc)
-    set_cached_bear_hunt_times(instance_index, bear_hunts)
+        set_cached_bear_hunt_times(session, [])
+        bear_hunts = _read_task_list_bear_hunt_times(session, utc)
+    set_cached_bear_hunt_times(session, bear_hunts)
 
-    press_android_back_button(instance_index)
+    press_android_back_button(session)
 
     if utc is None:
         log_message("Could not read the UTC clock from the world map schedule panel.", level="warning")
@@ -495,7 +481,7 @@ def sync_utc_time(instance_index: int) -> bool:
     return True
 
 
-def _current_utc_seconds_of_day(instance_index: int) -> float | None:
+def _current_utc_seconds_of_day(session: InstanceSession) -> float | None:
     """Estimated current UTC time of day (seconds since 00:00:00) for an instance.
 
     The cached game clock is extrapolated with the real time elapsed since it
@@ -504,12 +490,12 @@ def _current_utc_seconds_of_day(instance_index: int) -> float | None:
     None when no clock was read yet.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
 
     Returns:
         float or None: Seconds since 00:00:00 UTC (0-86399), or None.
     """
-    cached = _UTC_CACHE.get(instance_index)
+    cached = session.utc_cache
     if cached is None:
         return None
     (_month, _day, hour, minute, second), read_at = cached
@@ -517,21 +503,21 @@ def _current_utc_seconds_of_day(instance_index: int) -> float | None:
     return float(hour * 3600 + minute * 60 + second + elapsed) % UTC_SECONDS_PER_DAY
 
 
-def get_seconds_until_utc_midnight(instance_index: int, fallback: float | None = None) -> float | None:
+def get_seconds_until_utc_midnight(session: InstanceSession, fallback: float | None = None) -> float | None:
     """Seconds until the next 00:00 UTC according to the cached game clock.
 
     When the clock says exactly 00:00:00 the task waits a full day, since the
     daily reset will happen at the following midnight.
 
     Args:
-        instance_index (int): Emulator instance index.
+        session (InstanceSession): Instance session.
         fallback (float, optional): Value to return when no clock was read yet.
 
     Returns:
         float or None: Seconds until the next 00:00 UTC, or the fallback when
             the clock is unavailable (None when no fallback was given).
     """
-    seconds_of_day = _current_utc_seconds_of_day(instance_index)
+    seconds_of_day = _current_utc_seconds_of_day(session)
     if seconds_of_day is None:
         return fallback
     return float(UTC_SECONDS_PER_DAY - seconds_of_day)

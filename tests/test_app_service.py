@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from wosutil.app.service import WosUtilService
-from wosutil.emulator.emulator_manager import set_active_backend
+from wosutil.runtime import AutomationRuntime
 from wosutil.stop import stop_signal
 from wosutil.tool.tasks.task_model import TaskResult, TaskSpec
 
@@ -13,7 +13,7 @@ TASKS = {
         id="a",
         name="Task A",
         description="",
-        function=lambda instance_index: TaskResult(True),
+        function=lambda session: TaskResult(True),
         priority=1,
         reschedule_seconds=60,
         category="test",
@@ -22,7 +22,7 @@ TASKS = {
         id="b",
         name="Task B",
         description="",
-        function=lambda instance_index: TaskResult(True),
+        function=lambda session: TaskResult(True),
         priority=0,
         reschedule_seconds=60,
         category="test",
@@ -78,8 +78,8 @@ class ServiceTestCase(unittest.TestCase):
     """Base case building a service with an in-memory state."""
 
     def setUp(self):
-        """Clear the global backend between tests."""
-        set_active_backend(None)
+        """Reset the shared stop signal between tests."""
+        stop_signal.clear()
         self.service = None
 
     def tearDown(self):
@@ -87,7 +87,6 @@ class ServiceTestCase(unittest.TestCase):
         if self.service is not None:
             self.service.close()
         stop_signal.clear()
-        set_active_backend(None)
 
     def _make_service(self, backend=None, cached_instances=None):
         """Build a service with persisted selection and one cached instance."""
@@ -103,7 +102,7 @@ class ServiceTestCase(unittest.TestCase):
         self.service = WosUtilService(
             profile_manager=FakeProfileManager(),
             task_definitions=dict(TASKS),
-            backend=backend or FakeBackend(),
+            runtime=AutomationRuntime(backend or FakeBackend()),
             emulator="mumu",
             log_message=lambda message, level="info": None,
         )

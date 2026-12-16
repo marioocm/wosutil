@@ -3,11 +3,13 @@
 import unittest
 from unittest.mock import patch
 
+from tests.helpers import make_session
 from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.daily import claim_island_idle
 
 ROI_SIDEMENU = (0, 173, 484, 759)
 ROI_ESSENCE = (0, 63, 633, 1041)
+SESSION = make_session(0)
 
 
 class TestClaimIslandIdle(unittest.TestCase):
@@ -45,29 +47,29 @@ class TestClaimIslandIdle(unittest.TestCase):
         """The island navigation helper is used to reach the island."""
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.find_templates.return_value = []
-        claim_island_idle(0)
-        self.go_island.assert_called_once_with(0)
+        claim_island_idle(SESSION)
+        self.go_island.assert_called_once_with(SESSION)
 
     def test_success_clicks_life_essence(self):
         """Found life essences are clicked and the task ends on the world map."""
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.find_templates.return_value = [(100, 200, 30, 20)]
-        self.assertEqual(claim_island_idle(0), TaskResult(True))
-        self.click_coords.assert_any_call(100 + 15, 200 + 10, 0, delay=1.0)
-        self.go_cityworld.assert_called_once_with(0)
+        self.assertEqual(claim_island_idle(SESSION), TaskResult(True))
+        self.click_coords.assert_any_call(100 + 15, 200 + 10, SESSION, delay=1.0)
+        self.go_cityworld.assert_called_once_with(SESSION)
 
     def test_returns_false_when_island_not_reached(self):
         """The task fails when the island cannot be reached."""
         self.go_island.return_value = False
-        self.assertEqual(claim_island_idle(0), TaskResult(False))
+        self.assertEqual(claim_island_idle(SESSION), TaskResult(False))
         self.take_screenshot.assert_not_called()
 
     def test_returns_false_when_no_essence(self):
         """The task fails and returns to the world map when no life essence is found."""
         self.take_screenshot.return_value = "/tmp/shot.png"
         self.find_templates.return_value = []
-        self.assertEqual(claim_island_idle(0), TaskResult(False))
-        self.go_cityworld.assert_called_once_with(0)
+        self.assertEqual(claim_island_idle(SESSION), TaskResult(False))
+        self.go_cityworld.assert_called_once_with(SESSION)
 
 
 if __name__ == "__main__":
