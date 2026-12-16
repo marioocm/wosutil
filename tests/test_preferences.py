@@ -18,6 +18,8 @@ from wosutil.preferences import (
     INTEL_MODE_EXECUTE_ALL,
     MYSTERY_SHOP_LEVEL_FREE,
     MYSTERY_SHOP_LEVELS,
+    Preferences,
+    PreferencesStore,
     get_bear_rally_call_march,
     get_bear_trap_marches,
     get_debug_mode,
@@ -244,6 +246,89 @@ class TestPreferences(unittest.TestCase):
         self.assertTrue(get_remember_schedule({"remember_schedule": "no"}))
         self.assertTrue(get_remember_schedule({"remember_schedule": 0}))
         self.assertTrue(get_remember_schedule({"remember_schedule": None}))
+
+    def test_preferences_model_defaults(self):
+        """An empty mapping normalizes to every documented default."""
+        model = Preferences.from_dict({})
+        expected_paths = {emulator: {key: os.path.normpath(value) for key, value in fields.items()} for emulator, fields in DEFAULT_EMULATOR_PATHS.items()}
+        self.assertIsNone(model.emulator)
+        self.assertEqual(model.emulator_paths, expected_paths)
+        self.assertEqual(model.task_priorities, {})
+        self.assertEqual(model.kill_beast_march, 8)
+        self.assertFalse(model.kill_beast_march_set)
+        self.assertEqual(model.bear_trap_marches, [2, 3, 4, 5, 6, 7])
+        self.assertEqual(model.bear_rally_call_march, 1)
+        self.assertFalse(model.bear_rally_call_march_set)
+        self.assertEqual(model.gather_resource, "meat")
+        self.assertEqual(model.intel_mode, INTEL_MODE_EXECUTE_ALL)
+        self.assertEqual(model.mystery_shop_level, MYSTERY_SHOP_LEVEL_FREE)
+        self.assertFalse(model.debug_mode)
+        self.assertTrue(model.remember_schedule)
+        self.assertTrue(model.start_minimized)
+        self.assertFalse(model.requirements_reminder_seen)
+
+    def test_preferences_model_normalizes_corrupt_values(self):
+        """Invalid fields fall back or clamp while valid paths are normalized."""
+        model = Preferences.from_dict(
+            {
+                "emulator": "unknown",
+                "emulator_paths": {"mumu": {"base_path": "  D:/MuMu/../MuMuPlayer  ", "instance_base_path": 7}},
+                "task_priorities": {"a": 0, "b": -2, "c": "x", "d": 3},
+                "kill_beast_march": 99,
+                "bear_trap_marches": [0, 4, "x", 12],
+                "bear_rally_call_march": 99,
+                "gather_resource": "gold",
+                "intel_mode": "bogus",
+                "mystery_shop_level": 50,
+                "debug_mode": "yes",
+                "remember_schedule": "no",
+                "start_minimized": 0,
+                "requirements_reminder_seen": 1,
+            }
+        )
+        self.assertIsNone(model.emulator)
+        self.assertEqual(model.emulator_paths["mumu"]["base_path"], os.path.normpath("D:/MuMuPlayer"))
+        self.assertEqual(model.emulator_paths["mumu"]["instance_base_path"], os.path.normpath(DEFAULT_EMULATOR_PATHS["mumu"]["instance_base_path"]))
+        self.assertEqual(model.task_priorities, {"d": 3})
+        self.assertEqual(model.kill_beast_march, 12)
+        self.assertFalse(model.kill_beast_march_set)
+        self.assertEqual(model.bear_trap_marches, [4, 12, 2, 3, 5, 6])
+        self.assertEqual(model.bear_rally_call_march, 12)
+        self.assertTrue(model.bear_rally_call_march_set)
+        self.assertEqual(model.gather_resource, "meat")
+        self.assertEqual(model.intel_mode, INTEL_MODE_EXECUTE_ALL)
+        self.assertEqual(model.mystery_shop_level, MYSTERY_SHOP_LEVEL_FREE)
+        self.assertFalse(model.debug_mode)
+        self.assertTrue(model.remember_schedule)
+        self.assertTrue(model.start_minimized)
+        self.assertFalse(model.requirements_reminder_seen)
+
+    def test_preferences_store_roundtrip_preserves_raw_json(self):
+        """Saving raw preferences keeps unknown keys and reloads the same JSON."""
+        store = PreferencesStore(self.prefs_file)
+        raw = {"task_priorities": {"claim_idle": 2}, "kill_beast_march": 5, "unknown_setting": {"keep": True}}
+        self.assertTrue(store.save_raw(raw))
+        self.assertEqual(store.load_raw(), raw)
+        model = store.load()
+        self.assertEqual(model.task_priorities, {"claim_idle": 2})
+        self.assertEqual(model.kill_beast_march, 5)
+        self.assertTrue(model.kill_beast_march_set)
+
+        with open(self.prefs_file, "w", encoding="utf-8") as f:
+            json.dump([], f)
+        self.assertEqual(store.load_raw(), {})
+
+    def test_debug_mode_environment_overrides_saved_preference(self):
+        """WOSUTIL_DEBUG wins over the persisted flag and ignores unknown values."""
+        for env_value in ("1", "TRUE", "yes", "on"):
+            with self.subTest(env_value=env_value), patch.dict(os.environ, {"WOSUTIL_DEBUG": env_value}):
+                self.assertTrue(get_debug_mode({"debug_mode": False}))
+        for env_value in ("0", "FALSE", "no", "off"):
+            with self.subTest(env_value=env_value), patch.dict(os.environ, {"WOSUTIL_DEBUG": env_value}):
+                self.assertFalse(get_debug_mode({"debug_mode": True}))
+        with patch.dict(os.environ, {"WOSUTIL_DEBUG": "maybe"}):
+            self.assertTrue(get_debug_mode({"debug_mode": True}))
+            self.assertFalse(get_debug_mode({"debug_mode": False}))
 
 
 class TestTaskDefinitionsPriorities(unittest.TestCase):

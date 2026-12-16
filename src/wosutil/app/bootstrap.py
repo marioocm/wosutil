@@ -11,7 +11,7 @@ from wosutil.app.log_buffer import LogBuffer
 from wosutil.app.service import WosUtilService
 from wosutil.emulator.backends import create_backend, default_emulator_code, detect_installed_emulators, platform_emulator_codes
 from wosutil.emulator.emulator_manager import cleanup_stale_temp_screenshots
-from wosutil.preferences import get_emulator, get_emulator_paths, get_requirements_reminder_seen, load_preferences
+from wosutil.preferences import Preferences, load_preferences
 from wosutil.tool.profiles.profile_manager import ProfileManager
 from wosutil.tool.tasks.task_definitions import get_task_definitions
 from wosutil.utils import add_log_observer
@@ -62,10 +62,10 @@ def build_app_context(log_message=None) -> AppContext:
     log("Loading task definitions...", "info")
     task_definitions = get_task_definitions()
 
-    preferences = load_preferences()
-    emulator_paths = get_emulator_paths(preferences)
+    preferences = Preferences.from_dict(load_preferences())
+    emulator_paths = preferences.emulator_paths
     installed_emulators = detect_installed_emulators(emulator_paths)
-    emulator: str | None = get_emulator(preferences)
+    emulator: str | None = preferences.emulator
     needs_emulator_choice = emulator is None
     if emulator is not None and emulator not in platform_emulator_codes():
         fallback = installed_emulators[0] if installed_emulators else default_emulator_code()
@@ -93,7 +93,7 @@ def build_app_context(log_message=None) -> AppContext:
     return AppContext(
         service=service,
         log_buffer=log_buffer,
-        requirements_reminder_pending=not get_requirements_reminder_seen(preferences),
+        requirements_reminder_pending=not preferences.requirements_reminder_seen,
         needs_emulator_choice=needs_emulator_choice,
         installed_emulators=installed_emulators,
     )

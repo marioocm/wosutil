@@ -18,23 +18,11 @@ from wosutil.preferences import (
     MYSTERY_SHOP_LEVEL_WIDGETS_20,
     MYSTERY_SHOP_LEVEL_WIDGETS_50,
     MYSTERY_SHOP_LEVELS,
-    get_bear_rally_call_march,
-    get_bear_trap_marches,
-    get_debug_mode,
-    get_emulator,
-    get_emulator_paths,
-    get_gather_resource,
-    get_intel_mode,
-    get_kill_beast_march,
-    get_kill_beast_march_assignment,
-    get_mystery_shop_level,
-    get_remember_schedule,
-    get_start_minimized,
+    Preferences,
     load_preferences,
     save_preferences,
 )
 from wosutil.tool.tasks.task_model import TaskSpec
-from wosutil.utils import safe_int
 
 EMULATOR_LABELS = {EMULATOR_MUMU: "MuMu Player", EMULATOR_BLUESTACKS: "BlueStacks", EMULATOR_LDPLAYER: "LDPlayer", EMULATOR_WAYDROID: "Waydroid (Linux)"}
 
@@ -97,23 +85,23 @@ def preferences_view(task_definitions: dict[str, TaskSpec]) -> dict:
     Args:
         task_definitions: Task definitions used to order the priority list.
     """
-    preferences = load_preferences()
+    preferences = Preferences.from_dict(load_preferences())
     ordered_tasks = sorted(task_definitions.values(), key=lambda task: task.priority)
     return {
-        "emulator": get_emulator(preferences),
-        "emulator_paths": get_emulator_paths(preferences),
+        "emulator": preferences.emulator,
+        "emulator_paths": preferences.emulator_paths,
         "task_order": [task.id for task in ordered_tasks],
-        "kill_beast_march": get_kill_beast_march(preferences),
-        "kill_beast_march_set": get_kill_beast_march_assignment(preferences) is not None,
-        "bear_trap_marches": get_bear_trap_marches(preferences),
-        "bear_rally_call_march": get_bear_rally_call_march(preferences),
-        "bear_rally_call_march_set": "bear_rally_call_march" in preferences,
-        "gather_resource": get_gather_resource(preferences),
-        "intel_mode": get_intel_mode(preferences),
-        "mystery_shop_level": get_mystery_shop_level(preferences),
-        "debug_mode": get_debug_mode(preferences),
-        "remember_schedule": get_remember_schedule(preferences),
-        "start_minimized": get_start_minimized(preferences),
+        "kill_beast_march": preferences.kill_beast_march,
+        "kill_beast_march_set": preferences.kill_beast_march_set,
+        "bear_trap_marches": preferences.bear_trap_marches,
+        "bear_rally_call_march": preferences.bear_rally_call_march,
+        "bear_rally_call_march_set": preferences.bear_rally_call_march_set,
+        "gather_resource": preferences.gather_resource,
+        "intel_mode": preferences.intel_mode,
+        "mystery_shop_level": preferences.mystery_shop_level,
+        "debug_mode": preferences.effective_debug_mode(),
+        "remember_schedule": preferences.remember_schedule,
+        "start_minimized": preferences.start_minimized,
     }
 
 
@@ -133,35 +121,15 @@ def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_m
         PreferencesResult: Persisted values and whether the backend changed.
     """
     preferences = load_preferences()
-    previous_emulator = get_emulator(preferences)
-    previous_emulator_paths = get_emulator_paths(preferences)
+    current = Preferences.from_dict(preferences)
+    previous_emulator = current.emulator
+    previous_emulator_paths = current.emulator_paths
     previous_priorities = {task_id: task.priority for task_id, task in task_definitions.items()}
 
-    emulator = values.get("emulator")
-    if emulator not in EMULATOR_LABELS:
-        emulator = EMULATOR_MUMU
+    emulator = Preferences.select_emulator(values.get("emulator")) or EMULATOR_MUMU
     preferences["emulator"] = emulator
 
-    raw_paths = values.get("emulator_paths")
-    if not isinstance(raw_paths, dict):
-        raw_paths = {}
-    existing_paths = get_emulator_paths(preferences)
-    configured_paths: dict = {}
-    for code, fields in EMULATOR_PATH_FIELDS.items():
-        source = raw_paths.get(code)
-        if not isinstance(source, dict):
-            source = {}
-        configured_paths[code] = {}
-        for key, _label, _kind in fields:
-            value = source.get(key)
-            if isinstance(value, str):
-                configured_paths[code][key] = value.strip()
-            else:
-                # A client that only edits one emulator must not wipe the
-                # custom paths of the others.
-                configured_paths[code][key] = existing_paths.get(code, {}).get(key, "")
-    preferences["emulator_paths"] = configured_paths
-    emulator_paths = get_emulator_paths(preferences)
+    emulator_paths = Preferences.merge_emulator_paths(current.emulator_paths, values.get("emulator_paths"))
     preferences["emulator_paths"] = emulator_paths
 
     task_order = values.get("task_order")
@@ -176,10 +144,10 @@ def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_m
             task.priority = position
             preferences["task_priorities"][task_id] = position
 
-    kill_beast_default = get_kill_beast_march(preferences)
+    kill_beast_default = current.kill_beast_march
     if values.get("kill_beast_march_set", "kill_beast_march" in preferences):
-        preferences["kill_beast_march"] = _validated_march(
-            safe_int(values.get("kill_beast_march"), kill_beast_default),
+        preferences["kill_beast_march"] = Preferences.validate_march_input(
+            values.get("kill_beast_march"),
             kill_beast_default,
             KILL_BEAST_MARCH_MIN,
             KILL_BEAST_MARCH_MAX,
@@ -187,7 +155,7 @@ def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_m
             log_message,
         )
 
-    bear_trap_marches = _valid_march_list(values.get("bear_trap_marches"), BEAR_TRAP_MARCH_MIN, BEAR_TRAP_MARCH_MAX)
+    bear_trap_marches = Preferences.validate_march_list(values.get("bear_trap_marches"), BEAR_TRAP_MARCH_MIN, BEAR_TRAP_MARCH_MAX)
     if bear_trap_marches is None:
         log_message(
             f"Bear trap marches must be between {BEAR_TRAP_MARCH_MIN} and {BEAR_TRAP_MARCH_MAX}, keeping the saved values.",
@@ -196,10 +164,10 @@ def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_m
     else:
         preferences["bear_trap_marches"] = bear_trap_marches
 
-    bear_call_default = get_bear_rally_call_march(preferences)
-    if values.get("bear_rally_call_march_set", "bear_rally_call_march" in preferences):
-        preferences["bear_rally_call_march"] = _validated_march(
-            safe_int(values.get("bear_rally_call_march"), bear_call_default),
+    bear_call_default = current.bear_rally_call_march
+    if values.get("bear_rally_call_march_set", current.bear_rally_call_march_set):
+        preferences["bear_rally_call_march"] = Preferences.validate_march_input(
+            values.get("bear_rally_call_march"),
             bear_call_default,
             BEAR_RALLY_CALL_MARCH_MIN,
             BEAR_RALLY_CALL_MARCH_MAX,
@@ -207,12 +175,12 @@ def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_m
             log_message,
         )
 
-    preferences["gather_resource"] = _choice(values.get("gather_resource"), GATHER_RESOURCES, get_gather_resource(preferences))
-    preferences["intel_mode"] = _choice(values.get("intel_mode"), INTEL_MODES, get_intel_mode(preferences))
-    preferences["mystery_shop_level"] = _choice(values.get("mystery_shop_level"), MYSTERY_SHOP_LEVELS, get_mystery_shop_level(preferences))
-    preferences["debug_mode"] = bool(values.get("debug_mode", get_debug_mode(preferences)))
-    preferences["remember_schedule"] = bool(values.get("remember_schedule", get_remember_schedule(preferences)))
-    preferences["start_minimized"] = bool(values.get("start_minimized", get_start_minimized(preferences)))
+    preferences["gather_resource"] = Preferences.select_choice(values.get("gather_resource"), GATHER_RESOURCES, current.gather_resource)
+    preferences["intel_mode"] = Preferences.select_choice(values.get("intel_mode"), INTEL_MODES, current.intel_mode)
+    preferences["mystery_shop_level"] = Preferences.select_choice(values.get("mystery_shop_level"), MYSTERY_SHOP_LEVELS, current.mystery_shop_level)
+    preferences["debug_mode"] = bool(values.get("debug_mode", current.effective_debug_mode()))
+    preferences["remember_schedule"] = bool(values.get("remember_schedule", current.remember_schedule))
+    preferences["start_minimized"] = bool(values.get("start_minimized", current.start_minimized))
 
     if not save_preferences(preferences):
         for task_id, priority in previous_priorities.items():
@@ -228,29 +196,3 @@ def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_m
         emulator_paths,
         emulator != previous_emulator or emulator_paths != previous_emulator_paths,
     )
-
-
-def _choice(value, allowed, default):
-    """Return ``value`` when it is one of ``allowed``, else ``default``."""
-    return value if value in allowed else default
-
-
-def _validated_march(value, default, minimum, maximum, label, log_message):
-    """Validate one march value, restoring the saved value when invalid."""
-    if value < minimum or value > maximum:
-        log_message(f"{label} must be between {minimum} and {maximum}, keeping {default}.", "warning")
-        return default
-    return value
-
-
-def _valid_march_list(values, minimum, maximum):
-    """Return the list of march values, or None when one is out of range."""
-    if not isinstance(values, list) or not values:
-        return None
-    marches = []
-    for value in values:
-        march = safe_int(value, 0)
-        if march < minimum or march > maximum:
-            return None
-        marches.append(march)
-    return marches

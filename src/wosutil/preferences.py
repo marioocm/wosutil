@@ -1,4 +1,4 @@
-"""User preferences module.
+"""User preferences model and store.
 
 Persists user-level settings such as task priorities and the march used to
 kill beasts, so they can be changed from the Preferences tab instead of
@@ -7,6 +7,9 @@ editing task_definitions.py.
 
 import os
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
 
 from wosutil.config import (
     BLUESTACKS_BASE_PATH,
@@ -53,6 +56,7 @@ INTEL_MODES = (INTEL_MODE_CLASSIC, INTEL_MODE_EXECUTE_ALL)
 DEFAULT_INTEL_MODE = INTEL_MODE_EXECUTE_ALL
 
 DEBUG_MODE_ENV = "WOSUTIL_DEBUG"
+EMULATORS = (EMULATOR_MUMU, EMULATOR_BLUESTACKS, EMULATOR_LDPLAYER, EMULATOR_WAYDROID)
 
 DEFAULT_EMULATOR_PATHS = {
     EMULATOR_MUMU: {
@@ -73,8 +77,255 @@ DEFAULT_EMULATOR_PATHS = {
     },
 }
 
+_BEAR_TRAP_MARCH_PADDING = tuple(DEFAULT_BEAR_TRAP_MARCHES) + tuple(march for march in range(BEAR_TRAP_MARCH_MIN, BEAR_TRAP_MARCH_MAX + 1) if march not in DEFAULT_BEAR_TRAP_MARCHES)
 
-def get_remember_schedule(preferences=None):
+
+def normalize_emulator_paths(configured_paths: object) -> dict[str, dict[str, str]]:
+    """Return normalized paths for every emulator, filling missing or invalid values from defaults."""
+    if not isinstance(configured_paths, dict):
+        configured_paths = {}
+    paths: dict[str, dict[str, str]] = {}
+    for emulator, defaults in DEFAULT_EMULATOR_PATHS.items():
+        emulator_config = configured_paths.get(emulator, {})
+        if not isinstance(emulator_config, dict):
+            emulator_config = {}
+        paths[emulator] = {}
+        for key, default in defaults.items():
+            value = emulator_config.get(key)
+            if isinstance(value, str) and value.strip():
+                paths[emulator][key] = os.path.normpath(value.strip())
+            else:
+                paths[emulator][key] = os.path.normpath(default)
+    return paths
+
+
+def _debug_env_override() -> bool | None:
+    """Return the WOSUTIL_DEBUG override, or None when unset or unrecognized."""
+    env_value = os.environ.get(DEBUG_MODE_ENV, "").strip().lower()
+    if env_value in ("1", "true", "yes", "on"):
+        return True
+    if env_value in ("0", "false", "no", "off"):
+        return False
+    return None
+
+
+def _clamp_march(value: object, default: int, minimum: int, maximum: int) -> int:
+    """Parse a march and clamp it into the inclusive range."""
+    return max(minimum, min(maximum, safe_int(value, default)))
+
+
+def _valid_march(value: object, minimum: int, maximum: int) -> int | None:
+    """Return the parsed march when it is in range, else None."""
+    march = safe_int(value, 0)
+    if march < minimum or march > maximum:
+        return None
+    return march
+
+
+def _normalize_task_priorities(value: object) -> dict[str, int]:
+    """Return valid positive task priorities."""
+    if not isinstance(value, dict):
+        return {}
+    priorities = {}
+    for task_id, raw_priority in value.items():
+        priority = safe_int(raw_priority, 0)
+        if priority > 0:
+            priorities[task_id] = priority
+    return priorities
+
+
+def _normalize_bear_trap_marches(value: object) -> list[int]:
+    """Return six valid bear trap marches, keeping valid entries and padding from defaults."""
+    if not isinstance(value, list):
+        return list(DEFAULT_BEAR_TRAP_MARCHES)
+    cleaned = []
+    for raw_march in value[:BEAR_TRAP_MARCH_COUNT]:
+        march = _valid_march(raw_march, BEAR_TRAP_MARCH_MIN, BEAR_TRAP_MARCH_MAX)
+        if march is not None:
+            cleaned.append(march)
+    for candidate in _BEAR_TRAP_MARCH_PADDING:
+        if len(cleaned) >= BEAR_TRAP_MARCH_COUNT:
+            break
+        if candidate not in cleaned:
+            cleaned.append(candidate)
+    return cleaned
+
+
+@dataclass
+class Preferences:
+    """Normalized user preferences."""
+
+    emulator: str | None = None
+    emulator_paths: dict[str, dict[str, str]] = field(default_factory=lambda: normalize_emulator_paths({}))
+    task_priorities: dict[str, int] = field(default_factory=dict)
+    kill_beast_march: int = DEFAULT_KILL_BEAST_MARCH
+    kill_beast_march_set: bool = False
+    bear_trap_marches: list[int] = field(default_factory=lambda: list(DEFAULT_BEAR_TRAP_MARCHES))
+    bear_rally_call_march: int = DEFAULT_BEAR_RALLY_CALL_MARCH
+    bear_rally_call_march_set: bool = False
+    gather_resource: str = DEFAULT_GATHER_RESOURCE
+    intel_mode: str = DEFAULT_INTEL_MODE
+    mystery_shop_level: str = DEFAULT_MYSTERY_SHOP_LEVEL
+    debug_mode: bool = False
+    remember_schedule: bool = True
+    start_minimized: bool = True
+    requirements_reminder_seen: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> "Preferences":
+        """Validate, clamp and normalize a persisted raw preferences mapping."""
+        raw = data if isinstance(data, dict) else {}
+        kill_beast_raw = raw.get("kill_beast_march")
+        return cls(
+            emulator=cls.select_emulator(raw.get("emulator")),
+            emulator_paths=normalize_emulator_paths(raw.get("emulator_paths")),
+            task_priorities=_normalize_task_priorities(raw.get("task_priorities")),
+            kill_beast_march=_clamp_march(kill_beast_raw, DEFAULT_KILL_BEAST_MARCH, KILL_BEAST_MARCH_MIN, KILL_BEAST_MARCH_MAX),
+            kill_beast_march_set=_valid_march(kill_beast_raw, KILL_BEAST_MARCH_MIN, KILL_BEAST_MARCH_MAX) is not None,
+            bear_trap_marches=_normalize_bear_trap_marches(raw.get("bear_trap_marches")),
+            bear_rally_call_march=_clamp_march(
+                raw.get("bear_rally_call_march"),
+                DEFAULT_BEAR_RALLY_CALL_MARCH,
+                BEAR_RALLY_CALL_MARCH_MIN,
+                BEAR_RALLY_CALL_MARCH_MAX,
+            ),
+            bear_rally_call_march_set="bear_rally_call_march" in raw,
+            gather_resource=cls.select_choice(raw.get("gather_resource"), GATHER_RESOURCES, DEFAULT_GATHER_RESOURCE),
+            intel_mode=cls.select_choice(raw.get("intel_mode"), INTEL_MODES, DEFAULT_INTEL_MODE),
+            mystery_shop_level=cls.select_choice(raw.get("mystery_shop_level"), MYSTERY_SHOP_LEVELS, DEFAULT_MYSTERY_SHOP_LEVEL),
+            debug_mode=raw.get("debug_mode", False) is True,
+            remember_schedule=raw.get("remember_schedule", True) is not False,
+            start_minimized=raw.get("start_minimized", True) is not False,
+            requirements_reminder_seen=raw.get("requirements_reminder_seen", False) is True,
+        )
+
+    @staticmethod
+    def select_emulator(value: object) -> str | None:
+        """Return value when it is a supported emulator code, else None."""
+        return value if isinstance(value, str) and value in EMULATORS else None
+
+    @staticmethod
+    def select_choice(value: object, allowed: tuple[str, ...], default: str) -> str:
+        """Return value when it is one of allowed, else default."""
+        return value if isinstance(value, str) and value in allowed else default
+
+    @staticmethod
+    def validate_march_input(
+        value: object,
+        default: int,
+        minimum: int,
+        maximum: int,
+        label: str,
+        log_message: Callable[..., Any],
+    ) -> int:
+        """Validate a submitted march, keeping default and logging when out of range."""
+        march = safe_int(value, default)
+        if march < minimum or march > maximum:
+            log_message(f"{label} must be between {minimum} and {maximum}, keeping {default}.", "warning")
+            return default
+        return march
+
+    @staticmethod
+    def validate_march_list(values: object, minimum: int, maximum: int) -> list[int] | None:
+        """Return submitted marches, or None when the list is empty or any value is invalid."""
+        if not isinstance(values, list) or not values:
+            return None
+        marches = []
+        for value in values:
+            march = _valid_march(value, minimum, maximum)
+            if march is None:
+                return None
+            marches.append(march)
+        return marches
+
+    @staticmethod
+    def merge_emulator_paths(existing_paths: dict[str, dict[str, str]], raw_paths: object) -> dict[str, dict[str, str]]:
+        """Merge submitted paths over existing ones, preserving omitted emulator paths and normalizing."""
+        submitted = raw_paths if isinstance(raw_paths, dict) else {}
+        merged: dict[str, dict[str, str]] = {}
+        for emulator, defaults in DEFAULT_EMULATOR_PATHS.items():
+            source = submitted.get(emulator)
+            if not isinstance(source, dict):
+                source = {}
+            existing = existing_paths.get(emulator, {})
+            merged[emulator] = {}
+            for key in defaults:
+                value = source.get(key)
+                if isinstance(value, str):
+                    merged[emulator][key] = value.strip()
+                else:
+                    merged[emulator][key] = existing.get(key, "")
+        return normalize_emulator_paths(merged)
+
+    def effective_debug_mode(self) -> bool:
+        """Return debug_mode after applying the WOSUTIL_DEBUG environment override."""
+        override = _debug_env_override()
+        return self.debug_mode if override is None else override
+
+
+class PreferencesStore:
+    """Load, normalize and persist the preferences JSON file."""
+
+    def __init__(self, path: str | None = None):
+        """Store an optional explicit path (the configured file is used when omitted)."""
+        self._path = path
+        self._debug_cache_lock = threading.Lock()
+        self._debug_cache_key: tuple[str, int | None, int | None] | None = None
+        self._debug_cache_value = False
+
+    @property
+    def path(self) -> str:
+        """Return the preferences file path used by this store."""
+        return self._path if self._path is not None else PREFERENCES_FILE
+
+    def load_raw(self) -> dict[str, Any]:
+        """Load the persisted JSON object or an empty dict when missing or malformed."""
+        data = load_json_file(self.path, default_value={})
+        if not isinstance(data, dict):
+            return {}
+        return data
+
+    def save_raw(self, data: dict[str, Any]) -> bool:
+        """Persist a raw JSON object and invalidate the cached debug flag."""
+        saved = save_json_file(self.path, data)
+        if saved:
+            with self._debug_cache_lock:
+                self._debug_cache_key = None
+        return saved
+
+    def load(self) -> Preferences:
+        """Load and normalize the persisted preferences into the typed model."""
+        return Preferences.from_dict(self.load_raw())
+
+    def cached_debug_mode(self) -> bool:
+        """Return the persisted debug flag, caching it until the file changes."""
+        path = self.path
+        try:
+            stat = os.stat(path)
+            key: tuple[str, int | None, int | None] = (path, stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            key = (path, None, None)
+        with self._debug_cache_lock:
+            if self._debug_cache_key == key:
+                return self._debug_cache_value
+        value = Preferences.from_dict(self.load_raw()).debug_mode
+        with self._debug_cache_lock:
+            self._debug_cache_key = key
+            self._debug_cache_value = value
+        return value
+
+
+_default_store = PreferencesStore()
+
+
+def _load_model(preferences: dict[str, Any] | None = None) -> Preferences:
+    """Return the normalized model for explicit data or the persisted file."""
+    if preferences is None:
+        return _default_store.load()
+    return Preferences.from_dict(preferences)
+
+
+def get_remember_schedule(preferences: dict[str, Any] | None = None) -> bool:
     """Return whether the task schedule is remembered between sessions.
 
     When enabled (default) the scheduler restores the pending tasks of every
@@ -88,35 +339,10 @@ def get_remember_schedule(preferences=None):
     Returns:
         bool: True when the schedule should be remembered.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    return preferences.get("remember_schedule", True) is not False
+    return _load_model(preferences).remember_schedule
 
 
-_debug_mode_cache_key = None
-_debug_mode_cache_value = False
-_debug_mode_cache_lock = threading.Lock()
-
-
-def _file_debug_mode() -> bool:
-    """Read debug mode from disk, caching it until the file changes."""
-    global _debug_mode_cache_key, _debug_mode_cache_value
-    try:
-        stat = os.stat(PREFERENCES_FILE)
-        key = (PREFERENCES_FILE, stat.st_mtime_ns, stat.st_size)
-    except OSError:
-        key = (PREFERENCES_FILE, None, None)
-    with _debug_mode_cache_lock:
-        if _debug_mode_cache_key == key:
-            return _debug_mode_cache_value
-    value = load_preferences().get("debug_mode", False) is True
-    with _debug_mode_cache_lock:
-        _debug_mode_cache_key = key
-        _debug_mode_cache_value = value
-    return value
-
-
-def get_debug_mode(preferences=None):
+def get_debug_mode(preferences: dict[str, Any] | None = None) -> bool:
     """Return whether debug (verbose) mode is enabled.
 
     When enabled, debug-level log messages are written to the log file and
@@ -132,30 +358,24 @@ def get_debug_mode(preferences=None):
     Returns:
         bool: True when debug mode is enabled.
     """
-    env_value = os.environ.get(DEBUG_MODE_ENV, "").strip().lower()
-    if env_value:
-        if env_value in ("1", "true", "yes", "on"):
-            return True
-        if env_value in ("0", "false", "no", "off"):
-            return False
+    override = _debug_env_override()
+    if override is not None:
+        return override
     if preferences is None:
-        return _file_debug_mode()
-    return preferences.get("debug_mode", False) is True
+        return _default_store.cached_debug_mode()
+    return _load_model(preferences).debug_mode
 
 
-def load_preferences():
+def load_preferences() -> dict[str, Any]:
     """Load preferences from the JSON file.
 
     Returns:
         dict: Preferences data or an empty dict if missing/invalid.
     """
-    preferences = load_json_file(PREFERENCES_FILE, default_value={})
-    if not isinstance(preferences, dict):
-        return {}
-    return preferences
+    return _default_store.load_raw()
 
 
-def save_preferences(preferences):
+def save_preferences(preferences: dict[str, Any]) -> bool:
     """Save preferences to the JSON file.
 
     Args:
@@ -164,15 +384,10 @@ def save_preferences(preferences):
     Returns:
         bool: True if saved successfully.
     """
-    global _debug_mode_cache_key
-    saved = save_json_file(PREFERENCES_FILE, preferences)
-    if saved:
-        with _debug_mode_cache_lock:
-            _debug_mode_cache_key = None
-    return saved
+    return _default_store.save_raw(preferences)
 
 
-def get_task_priorities(preferences=None):
+def get_task_priorities(preferences: dict[str, Any] | None = None) -> dict[str, int]:
     """Get the user-defined task priorities.
 
     Args:
@@ -181,20 +396,10 @@ def get_task_priorities(preferences=None):
     Returns:
         dict: Mapping of task_id to integer priority (lower = higher priority).
     """
-    if preferences is None:
-        preferences = load_preferences()
-    priorities = preferences.get("task_priorities", {})
-    if not isinstance(priorities, dict):
-        return {}
-    clean_priorities = {}
-    for task_id, value in priorities.items():
-        priority = safe_int(value, 0)
-        if priority > 0:
-            clean_priorities[task_id] = priority
-    return clean_priorities
+    return _load_model(preferences).task_priorities
 
 
-def get_kill_beast_march(preferences=None):
+def get_kill_beast_march(preferences: dict[str, Any] | None = None) -> int:
     """Get the user-selected march used to kill beasts (1-12).
 
     Args:
@@ -203,13 +408,10 @@ def get_kill_beast_march(preferences=None):
     Returns:
         int: March number between KILL_BEAST_MARCH_MIN and KILL_BEAST_MARCH_MAX.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    march = safe_int(preferences.get("kill_beast_march"), DEFAULT_KILL_BEAST_MARCH)
-    return max(KILL_BEAST_MARCH_MIN, min(KILL_BEAST_MARCH_MAX, march))
+    return _load_model(preferences).kill_beast_march
 
 
-def get_kill_beast_march_assignment(preferences=None):
+def get_kill_beast_march_assignment(preferences: dict[str, Any] | None = None) -> int | None:
     """Get the march explicitly assigned to kill beasts, if any.
 
     Unlike get_kill_beast_march, which always returns the effective march
@@ -223,15 +425,13 @@ def get_kill_beast_march_assignment(preferences=None):
         int or None: March number between KILL_BEAST_MARCH_MIN and
             KILL_BEAST_MARCH_MAX if assigned and valid, None otherwise.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    march = safe_int(preferences.get("kill_beast_march"), 0)
-    if march < KILL_BEAST_MARCH_MIN or march > KILL_BEAST_MARCH_MAX:
+    model = _load_model(preferences)
+    if not model.kill_beast_march_set:
         return None
-    return march
+    return model.kill_beast_march
 
 
-def get_bear_trap_marches(preferences=None):
+def get_bear_trap_marches(preferences: dict[str, Any] | None = None) -> list[int]:
     """Get the marches used to join ally rallies during the bear trap (6 numbers 1-12).
 
     Each of the six slots keeps its own march number, so a slot always deploys
@@ -244,28 +444,10 @@ def get_bear_trap_marches(preferences=None):
         list: Exactly BEAR_TRAP_MARCH_COUNT march numbers, each between
             BEAR_TRAP_MARCH_MIN and BEAR_TRAP_MARCH_MAX.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    marches = preferences.get("bear_trap_marches")
-    if not isinstance(marches, list):
-        return list(DEFAULT_BEAR_TRAP_MARCHES)
-    cleaned = []
-    for value in marches[:BEAR_TRAP_MARCH_COUNT]:
-        march = safe_int(value, 0)
-        if BEAR_TRAP_MARCH_MIN <= march <= BEAR_TRAP_MARCH_MAX:
-            cleaned.append(march)
-    # Fill missing slots with the default marches first, so a short or corrupt
-    # list does not reuse march 1 (kept for calling our own rally).
-    padding = DEFAULT_BEAR_TRAP_MARCHES + [march for march in range(BEAR_TRAP_MARCH_MIN, BEAR_TRAP_MARCH_MAX + 1) if march not in DEFAULT_BEAR_TRAP_MARCHES]
-    while len(cleaned) < BEAR_TRAP_MARCH_COUNT:
-        for candidate in padding:
-            if candidate not in cleaned:
-                cleaned.append(candidate)
-                break
-    return cleaned
+    return list(_load_model(preferences).bear_trap_marches)
 
 
-def get_bear_rally_call_march(preferences=None):
+def get_bear_rally_call_march(preferences: dict[str, Any] | None = None) -> int:
     """Get the march used to call rallies during the bear trap (1-12).
 
     Args:
@@ -275,13 +457,10 @@ def get_bear_rally_call_march(preferences=None):
         int: March number between BEAR_RALLY_CALL_MARCH_MIN and
             BEAR_RALLY_CALL_MARCH_MAX.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    march = safe_int(preferences.get("bear_rally_call_march"), DEFAULT_BEAR_RALLY_CALL_MARCH)
-    return max(BEAR_RALLY_CALL_MARCH_MIN, min(BEAR_RALLY_CALL_MARCH_MAX, march))
+    return _load_model(preferences).bear_rally_call_march
 
 
-def get_emulator(preferences=None):
+def get_emulator(preferences: dict[str, Any] | None = None) -> str | None:
     """Get the stored emulator mode ("mumu", "bluestacks", "ldplayer" or "waydroid").
 
     Args:
@@ -290,15 +469,10 @@ def get_emulator(preferences=None):
     Returns:
         str or None: The emulator mode, or None if unset or unknown.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    emulator = preferences.get("emulator")
-    if emulator not in (EMULATOR_MUMU, EMULATOR_BLUESTACKS, EMULATOR_LDPLAYER, EMULATOR_WAYDROID):
-        return None
-    return emulator
+    return _load_model(preferences).emulator
 
 
-def get_emulator_paths(preferences=None):
+def get_emulator_paths(preferences: dict[str, Any] | None = None) -> dict[str, dict[str, str]]:
     """Return normalized executable and instance paths for every emulator.
 
     Missing or malformed persisted values fall back to the standard
@@ -310,28 +484,10 @@ def get_emulator_paths(preferences=None):
     Returns:
         dict: Mapping of emulator identifiers to their configured paths.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    configured_paths = preferences.get("emulator_paths", {})
-    if not isinstance(configured_paths, dict):
-        configured_paths = {}
-
-    def normalized_path(emulator_config, key, default):
-        value = emulator_config.get(key)
-        if isinstance(value, str) and value.strip():
-            return os.path.normpath(value.strip())
-        return os.path.normpath(default)
-
-    paths = {}
-    for emulator, defaults in DEFAULT_EMULATOR_PATHS.items():
-        emulator_config = configured_paths.get(emulator, {})
-        if not isinstance(emulator_config, dict):
-            emulator_config = {}
-        paths[emulator] = {key: normalized_path(emulator_config, key, default) for key, default in defaults.items()}
-    return paths
+    return _load_model(preferences).emulator_paths
 
 
-def get_mystery_shop_level(preferences=None):
+def get_mystery_shop_level(preferences: dict[str, Any] | None = None) -> str:
     """Get the user-selected mystery shop redemption level.
 
     Level "free" redeems only free items, "widgets_50" also redeems 50% off
@@ -343,15 +499,10 @@ def get_mystery_shop_level(preferences=None):
     Returns:
         str: One of MYSTERY_SHOP_LEVELS.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    level = preferences.get("mystery_shop_level", DEFAULT_MYSTERY_SHOP_LEVEL)
-    if level not in MYSTERY_SHOP_LEVELS:
-        return DEFAULT_MYSTERY_SHOP_LEVEL
-    return level
+    return _load_model(preferences).mystery_shop_level
 
 
-def get_gather_resource(preferences=None):
+def get_gather_resource(preferences: dict[str, Any] | None = None) -> str:
     """Get the resource selected for the ox gathering skill.
 
     Args:
@@ -360,15 +511,10 @@ def get_gather_resource(preferences=None):
     Returns:
         str: One of ``GATHER_RESOURCES``.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    resource = preferences.get("gather_resource", DEFAULT_GATHER_RESOURCE)
-    if resource not in GATHER_RESOURCES:
-        return DEFAULT_GATHER_RESOURCE
-    return resource
+    return _load_model(preferences).gather_resource
 
 
-def get_intel_mode(preferences=None):
+def get_intel_mode(preferences: dict[str, Any] | None = None) -> str:
     """Get the selected intel mission mode.
 
     ``classic`` sends marches for the individual missions (beasts, survivors
@@ -382,15 +528,10 @@ def get_intel_mode(preferences=None):
         str: One of ``INTEL_MODES``. Defaults to ``DEFAULT_INTEL_MODE`` when
             unset or invalid.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    mode = preferences.get("intel_mode", DEFAULT_INTEL_MODE)
-    if mode not in INTEL_MODES:
-        return DEFAULT_INTEL_MODE
-    return mode
+    return _load_model(preferences).intel_mode
 
 
-def save_emulator(emulator):
+def save_emulator(emulator: str) -> bool:
     """Persist the selected emulator mode.
 
     Args:
@@ -405,7 +546,7 @@ def save_emulator(emulator):
     return save_preferences(preferences)
 
 
-def get_start_minimized(preferences=None):
+def get_start_minimized(preferences: dict[str, Any] | None = None) -> bool:
     """Return whether emulator windows are minimized when the tool starts/stops them.
 
     When enabled (default) every instance window is minimized right after the
@@ -420,12 +561,10 @@ def get_start_minimized(preferences=None):
     Returns:
         bool: True when emulator windows should be minimized.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    return preferences.get("start_minimized", True) is not False
+    return _load_model(preferences).start_minimized
 
 
-def get_requirements_reminder_seen(preferences=None):
+def get_requirements_reminder_seen(preferences: dict[str, Any] | None = None) -> bool:
     """Return True when the first-run setup requirements reminder was shown.
 
     Args:
@@ -434,12 +573,10 @@ def get_requirements_reminder_seen(preferences=None):
     Returns:
         bool: True if the reminder has already been shown.
     """
-    if preferences is None:
-        preferences = load_preferences()
-    return preferences.get("requirements_reminder_seen", False) is True
+    return _load_model(preferences).requirements_reminder_seen
 
 
-def mark_requirements_reminder_seen():
+def mark_requirements_reminder_seen() -> bool:
     """Persist that the first-run setup requirements reminder was shown.
 
     Returns:
