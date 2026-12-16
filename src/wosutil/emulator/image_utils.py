@@ -7,7 +7,7 @@ and managing template caching.
 import os
 import re
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 import cv2
 import numpy as np
@@ -18,7 +18,7 @@ from wosutil.emulator import ocr
 from wosutil.utils import ensure_directory_exists, log_message
 
 # Template cache to avoid reloading images
-_template_cache: Dict[str, np.ndarray] = {}
+_template_cache: dict[str, np.ndarray] = {}
 
 # Timer OCR settings
 _TIME_RE = re.compile(r"(?<!\d)(\d{1,2}):(\d{2}):(\d{2})")
@@ -54,7 +54,7 @@ _TIMER_RED_VAL_MIN = 100
 _UTC_TIME_RE = re.compile(r"UTC\s*(\d{1,2})-(\d{1,2})\s*(\d{1,2}):(\d{2}):(\d{2})", re.IGNORECASE)
 
 
-def load_template(template_path: str) -> Optional[np.ndarray]:
+def load_template(template_path: str) -> np.ndarray | None:
     """Load template image with caching for better performance.
 
     Args:
@@ -77,7 +77,7 @@ def clear_template_cache():
     _template_cache.clear()
 
 
-def _load_screenshot_and_template(screenshot_path: str, template_path: str, roi: Optional[Tuple[int, int, int, int]] = None) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+def _load_screenshot_and_template(screenshot_path: str, template_path: str, roi: tuple[int, int, int, int] | None = None) -> tuple[np.ndarray | None, np.ndarray | None]:
     """Load the screenshot and template for a search, cropping the screenshot to the ROI.
 
     Each element is None when its own load failed, so callers keep their
@@ -160,7 +160,7 @@ def find_multiple_templates(
     template_path: str,
     screenshot_path: str,
     threshold: float = SCREEN_CHECK_THRESHOLD,
-    roi: Optional[Tuple[int, int, int, int]] = None,
+    roi: tuple[int, int, int, int] | None = None,
     nms_threshold: float = 0.5,
 ) -> list:
     """Find all instances of a template in the screenshot, applying non-maximum suppression to avoid overlapping matches.
@@ -176,31 +176,23 @@ def find_multiple_templates(
         list: List of tuples (x, y, w, h) for each found instance (after NMS).
     """
     try:
-        img_rgb, template = _load_screenshot_and_template(screenshot_path, template_path, roi)
-        if img_rgb is None or template is None:
+        img_bgr, template = _load_screenshot_and_template(screenshot_path, template_path, roi)
+        if img_bgr is None or template is None:
             return []
 
-        res = cv2.matchTemplate(img_rgb, template, cv2.TM_CCOEFF_NORMED)
-        locations = np.where(res >= threshold)
+        res = cv2.matchTemplate(img_bgr, template, cv2.TM_CCOEFF_NORMED)
+        ys, xs = np.where(res >= threshold)
+        if xs.size == 0:
+            return []
 
-        matches = []
+        offset_x, offset_y = (roi[0], roi[1]) if roi else (0, 0)
         h, w = template.shape[:2]
-
-        for pt in zip(*locations[::-1], strict=True):
-            match_x, match_y = int(pt[0]), int(pt[1])
-            if roi:
-                match_x += roi[0]
-                match_y += roi[1]
-            score = float(res[int(pt[1]), int(pt[0])])
-            matches.append(((match_x, match_y, w, h), score))
+        boxes = [(x + offset_x, y + offset_y, w, h) for x, y in zip(xs.tolist(), ys.tolist(), strict=True)]
+        scores = res[ys, xs].astype(float).tolist()
 
         # Apply non-maximum suppression, keeping the strongest match in each
         # overlapping group rather than whichever box happens to be last.
-        matches_nms = non_max_suppression(
-            [box for box, _score in matches],
-            overlap_thresh=nms_threshold,
-            scores=[score for _box, score in matches],
-        )
+        matches_nms = non_max_suppression(boxes, overlap_thresh=nms_threshold, scores=scores)
         return sorted(matches_nms, key=lambda box: (box[1], box[0]))
 
     except Exception as e:
@@ -209,7 +201,7 @@ def find_multiple_templates(
         return []
 
 
-def non_max_suppression(boxes: List[Tuple[int, int, int, int]], overlap_thresh: float = 0.5, scores: Optional[Sequence[float]] = None) -> List[Tuple[int, int, int, int]]:
+def non_max_suppression(boxes: list[tuple[int, int, int, int]], overlap_thresh: float = 0.5, scores: Sequence[float] | None = None) -> list[tuple[int, int, int, int]]:
     """Applies non-maximum suppression to avoid overlapping boxes.
 
     Args:
@@ -245,14 +237,14 @@ def non_max_suppression(boxes: List[Tuple[int, int, int, int]], overlap_thresh: 
         h = np.maximum(0, yy2 - yy1 + 1)
         overlap = (w * h) / areas[idxs[:-1]]
         idxs = np.delete(idxs, np.concatenate(([len(idxs) - 1], np.where(overlap > overlap_thresh)[0])))
-    return [tuple(boxes_np[i]) for i in pick]
+    return [(int(boxes_np[i][0]), int(boxes_np[i][1]), int(boxes_np[i][2]), int(boxes_np[i][3])) for i in pick]
 
 
 def _save_ocr_debug_images(
     label: str,
     instance_index: int,
-    original_img: Optional[Image.Image],
-    processed_img: Optional[Image.Image],
+    original_img: Image.Image | None,
+    processed_img: Image.Image | None,
 ) -> None:
     """Save the original and processed ROI images to the debug folder for OCR troubleshooting.
 
@@ -317,7 +309,7 @@ def _preprocess_gray_text(img: Image.Image) -> Image.Image:
     return Image.fromarray(binary)
 
 
-def _parse_timer_text(text: str) -> Optional[Tuple[int, int, int, int]]:
+def _parse_timer_text(text: str) -> tuple[int, int, int, int] | None:
     """Parse a timer only when its hour, minute and second fields are valid.
 
     Accepts the optional ``Nd`` prefix the game shows for timers of a day or
@@ -336,7 +328,7 @@ def _parse_timer_text(text: str) -> Optional[Tuple[int, int, int, int]]:
     return hours, minutes, seconds, total_seconds
 
 
-def _parse_timer_candidate(text: str) -> Optional[Tuple[int, int, int, int]]:
+def _parse_timer_candidate(text: str) -> tuple[int, int, int, int] | None:
     """Parse a timer, retrying with common OCR letter/digit confusions corrected.
 
     The corrected pass is also preferred when it recovers a day prefix the raw
@@ -355,12 +347,12 @@ def _parse_timer_candidate(text: str) -> Optional[Tuple[int, int, int, int]]:
 
 def read_screen_time(
     instance_index: int,
-    roi: Optional[Tuple[int, int, int, int]] = None,
-    debug_label: Optional[str] = None,
-    max_seconds: Optional[int] = None,
-    screenshot_path: Optional[str] = None,
+    roi: tuple[int, int, int, int] | None = None,
+    debug_label: str | None = None,
+    max_seconds: int | None = None,
+    screenshot_path: str | None = None,
     quiet: bool = False,
-) -> Optional[int]:
+) -> int | None:
     """Read a timer from an emulator screenshot, returning the time in seconds.
 
     Timers are expected in ``HH:MM:SS`` format, optionally prefixed with the
@@ -393,8 +385,8 @@ def read_screen_time(
     Returns:
         int or None: Time in seconds if detected, None if not found or implausible.
     """
-    original_img: Optional[Image.Image] = None
-    processed_img: Optional[Image.Image] = None
+    original_img: Image.Image | None = None
+    processed_img: Image.Image | None = None
 
     try:
         img = _load_roi_image(instance_index, roi, screenshot_path)
@@ -406,7 +398,7 @@ def read_screen_time(
         def candidates():
             yield "raw", original_img
             red_mask = _preprocess_timer_red_text(original_img)
-            if np.any(np.array(red_mask)):
+            if np.any(np.asarray(red_mask)):
                 yield "red text", red_mask
             yield "grayscale", _preprocess_gray_text(original_img)
 
@@ -444,7 +436,7 @@ def read_screen_time(
         return None
 
 
-def parse_utc_text(text: str) -> Optional[Tuple[int, int, int, int, int]]:
+def parse_utc_text(text: str) -> tuple[int, int, int, int, int] | None:
     """Parse the game clock (date and time in UTC) from OCR text.
 
     The schedule panel of the world map shows a small icon, the 'UTC' text,
@@ -467,7 +459,7 @@ def parse_utc_text(text: str) -> Optional[Tuple[int, int, int, int, int]]:
     return month, day, hour, minute, second
 
 
-def _parse_utc_candidate(text: str) -> Optional[Tuple[int, int, int, int, int]]:
+def _parse_utc_candidate(text: str) -> tuple[int, int, int, int, int] | None:
     """Parse the UTC clock, retrying with common OCR letter/digit confusions corrected."""
     parsed = parse_utc_text(text)
     if parsed is not None:
@@ -490,9 +482,9 @@ def _parse_utc_and_log(text, suffix=""):
 
 def read_screen_utc_time(
     instance_index: int,
-    roi: Optional[Tuple[int, int, int, int]] = None,
-    debug_label: Optional[str] = None,
-) -> Optional[Tuple[int, int, int, int, int]]:
+    roi: tuple[int, int, int, int] | None = None,
+    debug_label: str | None = None,
+) -> tuple[int, int, int, int, int] | None:
     """Takes a screenshot and reads the game clock (UTC date and time) from the specified ROI using OCR.
 
     The schedule panel of the world map shows a small icon, the 'UTC' text,
@@ -511,8 +503,8 @@ def read_screen_utc_time(
     Returns:
         tuple or None: (month, day, hour, minute, second) if detected, None otherwise.
     """
-    original_img: Optional[Image.Image] = None
-    processed_img: Optional[Image.Image] = None
+    original_img: Image.Image | None = None
+    processed_img: Image.Image | None = None
 
     try:
         img = _load_roi_image(instance_index, roi)
@@ -558,7 +550,7 @@ def read_screen_utc_time(
         return None
 
 
-def _find_first_non_zero_digit_on_image(original_img: Image.Image) -> Optional[Tuple[int, int]]:
+def _find_first_non_zero_digit_on_image(original_img: Image.Image) -> tuple[int, int] | None:
     """Locate the first non-zero digit in the given image.
 
     Uses the OCR backend's per-character boxes and returns the center of the
@@ -572,7 +564,7 @@ def _find_first_non_zero_digit_on_image(original_img: Image.Image) -> Optional[T
         tuple or None: (cx, cy) of the first non-zero digit, or None if none is found.
     """
     try:
-        best: Optional[Tuple[int, int, int, int]] = None
+        best: tuple[int, int, int, int] | None = None
         for char, box in ocr.read_chars(_pil_to_bgr(original_img)):
             if char in "123456789" and (best is None or box[0] < best[0]):
                 best = box
@@ -585,7 +577,7 @@ def _find_first_non_zero_digit_on_image(original_img: Image.Image) -> Optional[T
         return None
 
 
-def find_first_non_zero_digit_position(instance_index: int, roi: Optional[Tuple[int, int, int, int]] = None) -> Optional[Tuple[int, int]]:
+def find_first_non_zero_digit_position(instance_index: int, roi: tuple[int, int, int, int] | None = None) -> tuple[int, int] | None:
     """Takes a screenshot and returns the screen position of the first non-zero digit in the ROI.
 
     Used to click on text (not on a template), e.g. the troop counts shown in
@@ -617,7 +609,7 @@ def find_first_non_zero_digit_position(instance_index: int, roi: Optional[Tuple[
         return None
 
 
-def get_box_center(box: Tuple[int, int, int, int]) -> Tuple[int, int]:
+def get_box_center(box: tuple[int, int, int, int]) -> tuple[int, int]:
     """Returns the center point of a (x, y, w, h) box.
 
     Args:
@@ -634,10 +626,10 @@ def find_template_center_on_screen(
     template_path: str,
     screenshot_path: str,
     threshold: float = SCREEN_CHECK_THRESHOLD,
-    roi: Optional[Tuple[int, int, int, int]] = None,
+    roi: tuple[int, int, int, int] | None = None,
     grayscale: bool = False,
-    min_saturation: Optional[float] = None,
-) -> Tuple[bool, Optional[Tuple[int, int]]]:
+    min_saturation: float | None = None,
+) -> tuple[bool, tuple[int, int] | None]:
     """Search for a template and return the center of the match.
 
     Unifies the former color / gray-scale and box / center variants: set
@@ -722,7 +714,7 @@ def _normalize_word(word: str) -> str:
     return re.sub(r"[^a-z0-9]", "", word.lower())
 
 
-def _union_boxes(boxes: List[Tuple[int, int, int, int]]) -> Tuple[int, int, int, int]:
+def _union_boxes(boxes: list[tuple[int, int, int, int]]) -> tuple[int, int, int, int]:
     """Merge several (x, y, w, h) boxes into the smallest box containing them all.
 
     Args:
@@ -738,24 +730,31 @@ def _union_boxes(boxes: List[Tuple[int, int, int, int]]) -> Tuple[int, int, int,
     return x1, y1, x2 - x1, y2 - y1
 
 
-def _ocr_word_lines(img: Image.Image) -> List[List[Tuple[str, Tuple[int, int, int, int]]]]:
+def _ocr_word_lines(img: Image.Image) -> list[list[tuple[str, tuple[int, int, int, int]]]]:
     """Run OCR over a PIL image and return its words grouped by text line."""
     return ocr.read_word_lines(_pil_to_bgr(img))
 
 
-def _find_text_matches(lines: List[List[Tuple[str, Tuple[int, int, int, int]]]], target_words: List[str]) -> List[Tuple[int, int, int, int]]:
+def _target_words(target: str) -> list[str]:
+    """Normalize a target phrase into its non-empty word list."""
+    return [word for word in (_normalize_word(part) for part in target.split()) if word]
+
+
+def _find_text_matches(lines: list[list[tuple[str, tuple[int, int, int, int]]]], target_words: list[str]) -> list[tuple[int, int, int, int]]:
     """Find consecutive target words in OCR lines and return their boxes."""
-    matches: List[Tuple[int, int, int, int]] = []
+    if not target_words:
+        return []
+    matches: list[tuple[int, int, int, int]] = []
+    count = len(target_words)
     for line in lines:
         words = [(_normalize_word(word), box) for word, box in line]
-        count = len(target_words)
         for i in range(len(words) - count + 1):
             if [w for w, _ in words[i : i + count]] == target_words:
                 matches.append(_union_boxes([box for _, box in words[i : i + count]]))
     return matches
 
 
-def read_words_on_image(img: Image.Image) -> List[Tuple[str, Tuple[int, int, int, int]]]:
+def read_words_on_image(img: Image.Image) -> list[tuple[str, tuple[int, int, int, int]]]:
     """Read every recognized word of an image with OCR, keeping its position.
 
     Unlike :func:`read_text_lines_on_screen`, which groups words into lines,
@@ -776,8 +775,8 @@ def read_words_on_image(img: Image.Image) -> List[Tuple[str, Tuple[int, int, int
 
 def read_text_lines_on_screen(
     screenshot_path: str,
-    roi: Optional[Tuple[int, int, int, int]] = None,
-) -> List[Tuple[str, Tuple[int, int, int, int]]]:
+    roi: tuple[int, int, int, int] | None = None,
+) -> list[tuple[str, tuple[int, int, int, int]]]:
     """Read the text lines of a screenshot, optionally within an ROI.
 
     Args:
@@ -796,7 +795,7 @@ def read_text_lines_on_screen(
     return [(text, (box[0] + offset_x, box[1] + offset_y, box[2], box[3])) for text, box in lines]
 
 
-def find_all_text_on_image(img: Image.Image, target: str) -> List[Tuple[int, int, int, int]]:
+def find_all_text_on_image(img: Image.Image, target: str) -> list[tuple[int, int, int, int]]:
     """Search every occurrence of a piece of text inside an image with OCR.
 
     Words are normalized (lowercased, punctuation stripped) and matched as a
@@ -812,13 +811,13 @@ def find_all_text_on_image(img: Image.Image, target: str) -> List[Tuple[int, int
     Returns:
         list: Every matched (x, y, w, h) box in original image coordinates.
     """
-    target_words = [w for w in (_normalize_word(word) for word in target.split()) if w]
+    target_words = _target_words(target)
     if not target_words:
         return []
     return _find_text_matches(_ocr_word_lines(img), target_words)
 
 
-def find_text_on_image(img: Image.Image, target: str, last: bool = False) -> Tuple[bool, Optional[Tuple[int, int, int, int]]]:
+def find_text_on_image(img: Image.Image, target: str, last: bool = False) -> tuple[bool, tuple[int, int, int, int] | None]:
     """Search a piece of text (one or several words) inside an image with OCR.
 
     Words are normalized (lowercased, punctuation stripped) and the target is
@@ -850,11 +849,11 @@ def find_text_on_image(img: Image.Image, target: str, last: bool = False) -> Tup
 def find_text_on_screen(
     screenshot_path: str,
     target: str,
-    roi: Optional[Tuple[int, int, int, int]] = None,
-    instance_index: Optional[int] = None,
-    debug_label: Optional[str] = None,
+    roi: tuple[int, int, int, int] | None = None,
+    instance_index: int | None = None,
+    debug_label: str | None = None,
     last: bool = False,
-) -> Tuple[bool, Optional[Tuple[int, int, int, int]]]:
+) -> tuple[bool, tuple[int, int, int, int] | None]:
     """Search a piece of text inside a screenshot, optionally within an ROI.
 
     When the text is not found and both ``instance_index`` and ``debug_label``
@@ -883,16 +882,17 @@ def find_text_on_screen(
             log_message(msg, level="error")
             return False, None
         img_bgr, offset_x, offset_y = loaded
-        img = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
-        found, box = find_text_on_image(img, target, last=last)
-        if not found and debug_label is not None and instance_index is not None:
-            lines_text = [text for text, _ in ocr.read_lines(img_bgr)]
-            log_message(f"OCR lines while looking for '{target}': {lines_text}", level="debug")
-            processed = img.resize((img.width * 2, img.height * 2), Image.Resampling.LANCZOS)
-            _save_ocr_debug_images(debug_label, instance_index, img, processed)
-        if found and box is not None:
-            box = (box[0] + offset_x, box[1] + offset_y, box[2], box[3])
-        return found, box
+        matches = _find_text_matches(ocr.read_word_lines(img_bgr), _target_words(target))
+        if not matches:
+            if debug_label is not None and instance_index is not None:
+                lines_text = [text for text, _ in ocr.read_lines(img_bgr)]
+                log_message(f"OCR lines while looking for '{target}': {lines_text}", level="debug")
+                img = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
+                processed = img.resize((img.width * 2, img.height * 2), Image.Resampling.LANCZOS)
+                _save_ocr_debug_images(debug_label, instance_index, img, processed)
+            return False, None
+        box = max(matches, key=lambda item: item[1]) if last else matches[0]
+        return True, (box[0] + offset_x, box[1] + offset_y, box[2], box[3])
     except Exception as e:
         msg = f"Error in text search: {e}"
         log_message(msg, level="error")
@@ -902,8 +902,8 @@ def find_text_on_screen(
 def find_all_text_on_screen(
     screenshot_path: str,
     target: str,
-    roi: Optional[Tuple[int, int, int, int]] = None,
-) -> List[Tuple[int, int, int, int]]:
+    roi: tuple[int, int, int, int] | None = None,
+) -> list[tuple[int, int, int, int]]:
     """Search every occurrence of a piece of text inside a screenshot.
 
     Args:
@@ -922,8 +922,7 @@ def find_all_text_on_screen(
             log_message(msg, level="error")
             return []
         img_bgr, offset_x, offset_y = loaded
-        img = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
-        boxes = find_all_text_on_image(img, target)
+        boxes = _find_text_matches(ocr.read_word_lines(img_bgr), _target_words(target))
         return [(box[0] + offset_x, box[1] + offset_y, box[2], box[3]) for box in boxes]
     except Exception as e:
         msg = f"Error in text search: {e}"
@@ -934,11 +933,11 @@ def find_all_text_on_screen(
 def find_text_center_on_screen(
     screenshot_path: str,
     target: str,
-    roi: Optional[Tuple[int, int, int, int]] = None,
-    instance_index: Optional[int] = None,
-    debug_label: Optional[str] = None,
+    roi: tuple[int, int, int, int] | None = None,
+    instance_index: int | None = None,
+    debug_label: str | None = None,
     last: bool = False,
-) -> Tuple[bool, Optional[Tuple[int, int]]]:
+) -> tuple[bool, tuple[int, int] | None]:
     """Search a piece of text inside a screenshot and returns the center of the match.
 
     Wraps :func:`find_text_on_screen` returning the center (cx, cy) of the

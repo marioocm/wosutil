@@ -6,10 +6,15 @@ editing task_definitions.py.
 """
 
 import os
+import threading
 
 from wosutil.config import (
     BLUESTACKS_BASE_PATH,
     BLUESTACKS_CONF,
+    EMULATOR_BLUESTACKS,
+    EMULATOR_LDPLAYER,
+    EMULATOR_MUMU,
+    EMULATOR_WAYDROID,
     LDPLAYER_BASE_PATH,
     LDPLAYER_INSTANCE_CONFIG_DIR,
     MUMU_BASE_PATH,
@@ -18,7 +23,6 @@ from wosutil.config import (
     WAYDROID_ADB_PATH,
     WAYDROID_BASE_DIR,
 )
-from wosutil.emulator.backends import EMULATOR_BLUESTACKS, EMULATOR_LDPLAYER, EMULATOR_MUMU, EMULATOR_WAYDROID
 from wosutil.utils import load_json_file, safe_int, save_json_file
 
 KILL_BEAST_MARCH_MIN = 1
@@ -89,6 +93,29 @@ def get_remember_schedule(preferences=None):
     return preferences.get("remember_schedule", True) is not False
 
 
+_debug_mode_cache_key = None
+_debug_mode_cache_value = False
+_debug_mode_cache_lock = threading.Lock()
+
+
+def _file_debug_mode() -> bool:
+    """Read debug mode from disk, caching it until the file changes."""
+    global _debug_mode_cache_key, _debug_mode_cache_value
+    try:
+        stat = os.stat(PREFERENCES_FILE)
+        key = (PREFERENCES_FILE, stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        key = (PREFERENCES_FILE, None, None)
+    with _debug_mode_cache_lock:
+        if _debug_mode_cache_key == key:
+            return _debug_mode_cache_value
+    value = load_preferences().get("debug_mode", False) is True
+    with _debug_mode_cache_lock:
+        _debug_mode_cache_key = key
+        _debug_mode_cache_value = value
+    return value
+
+
 def get_debug_mode(preferences=None):
     """Return whether debug (verbose) mode is enabled.
 
@@ -112,7 +139,7 @@ def get_debug_mode(preferences=None):
         if env_value in ("0", "false", "no", "off"):
             return False
     if preferences is None:
-        preferences = load_preferences()
+        return _file_debug_mode()
     return preferences.get("debug_mode", False) is True
 
 
@@ -137,7 +164,12 @@ def save_preferences(preferences):
     Returns:
         bool: True if saved successfully.
     """
-    return save_json_file(PREFERENCES_FILE, preferences)
+    global _debug_mode_cache_key
+    saved = save_json_file(PREFERENCES_FILE, preferences)
+    if saved:
+        with _debug_mode_cache_lock:
+            _debug_mode_cache_key = None
+    return saved
 
 
 def get_task_priorities(preferences=None):

@@ -9,7 +9,6 @@ import contextlib
 import queue
 import threading
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -88,7 +87,7 @@ class EventBus:
                 self._subscriptions.remove(subscription)
         subscription.close()
 
-    def publish(self, event_type: str, data: Optional[dict] = None) -> None:
+    def publish(self, event_type: str, data: dict | None = None) -> None:
         """Publish an event to every subscriber.
 
         Args:

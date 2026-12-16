@@ -73,11 +73,22 @@ from wosutil.tool.tasks.task_helpers import (
     rescue_intel_survivor,
     start_pet_adventure_chests,
 )
-from wosutil.tool.utc_time import get_cached_bear_hunt_times, get_seconds_until_utc_midnight, sync_utc_time
+from wosutil.tool.utc_time import get_cached_bear_hunt_times, get_cached_utc_time, get_seconds_until_utc_midnight, sync_utc_time
 from wosutil.utils import get_roi, get_template_path, log_message
 
 # --- TASKS ---
 # Each task must return True on success and False on failure.
+
+
+def _midnight_reschedule(instance_index, fallback_seconds, *, success_prefix="Task will be rescheduled", fallback_prefix="No UTC clock available"):
+    """Reschedule a daily task to the next 00:00 UTC, logging which schedule was used."""
+    reschedule = get_seconds_until_utc_midnight(instance_index, fallback=fallback_seconds)
+    has_clock = get_cached_utc_time(instance_index) is not None
+    if reschedule is not None and (has_clock or reschedule != fallback_seconds):
+        log_message(f"{success_prefix} in {reschedule:.0f} seconds (until 00:00 UTC).", level="info")
+    else:
+        log_message(f"{fallback_prefix}, using default value ({fallback_seconds // 3600} hours).", level="warning")
+    return reschedule
 
 
 def claim_idle_income(instance_index):
@@ -480,20 +491,12 @@ def claim_nomadic_shop_rss_and_vip(instance_index):
         log_message("No more resources found, checking for refresh button...", level="info")
 
         # Search for free refresh button
-        if not click_on_template("nomadic_shop_free_refresh", instance_index, roi=refresh_roi, delay=1.0):
-            log_message("No free refresh button found, finishing task.", level="info")
-
-            reschedule = get_seconds_until_utc_midnight(instance_index, fallback=10 * 60 * 60)
-            if reschedule is not None:
-                log_message(f"Task will be rescheduled in {reschedule:.0f} seconds (until 00:00 UTC).", level="info")
-            else:
-                log_message("No UTC clock available, using default value (10 hours).", level="warning")
-
-            press_android_back_button(instance_index)
-            return True, reschedule
-        else:
-            # Continue searching for resources after refresh
+        if click_on_template("nomadic_shop_free_refresh", instance_index, roi=refresh_roi, delay=1.0):
             continue
+        log_message("No free refresh button found, finishing task.", level="info")
+        reschedule = _midnight_reschedule(instance_index, 10 * 60 * 60)
+        press_android_back_button(instance_index)
+        return True, reschedule
 
 
 def claim_mystery_shop(instance_index):
@@ -572,20 +575,12 @@ def claim_mystery_shop(instance_index):
         log_message("No more items found, checking for refresh button...", level="info")
 
         # Search for free refresh button
-        if not click_on_template("mystery_shop_free_refresh", instance_index, roi=refresh_roi, delay=1.0):
-            log_message("No free refresh button found, finishing task.", level="info")
-
-            reschedule = get_seconds_until_utc_midnight(instance_index, fallback=10 * 60 * 60)
-            if reschedule is not None:
-                log_message(f"Task will be rescheduled in {reschedule:.0f} seconds (until 00:00 UTC).", level="info")
-            else:
-                log_message("No UTC clock available, using default value (10 hours).", level="warning")
-
-            press_android_back_button(instance_index)
-            return True, reschedule
-        else:
-            # Continue searching for items after refresh
+        if click_on_template("mystery_shop_free_refresh", instance_index, roi=refresh_roi, delay=1.0):
             continue
+        log_message("No free refresh button found, finishing task.", level="info")
+        reschedule = _midnight_reschedule(instance_index, 10 * 60 * 60)
+        press_android_back_button(instance_index)
+        return True, reschedule
 
 
 def claim_vip_daily_rewards(instance_index):
@@ -609,12 +604,7 @@ def claim_vip_daily_rewards(instance_index):
     press_android_back_button(instance_index)
     click_on_coordinates(585, 826, instance_index, delay=0.7, clicks=3)
 
-    reschedule = get_seconds_until_utc_midnight(instance_index, fallback=12 * 60 * 60)
-    if reschedule is not None:
-        log_message(f"Task will be rescheduled in {reschedule:.0f} seconds (until 00:00 UTC).", level="info")
-    else:
-        log_message("No UTC clock available, using default value (12 hours).", level="warning")
-
+    reschedule = _midnight_reschedule(instance_index, 12 * 60 * 60)
     press_android_back_button(instance_index)
     return True, reschedule
 
@@ -744,13 +734,7 @@ def claim_pet_adventure_ally_treasure(instance_index):
     click_on_coordinates(363, 1083, instance_index)
     click_on_coordinates(359, 1254, instance_index, clicks=3)
     press_android_back_button(instance_index)
-
-    reschedule = get_seconds_until_utc_midnight(instance_index, fallback=12 * 60 * 60)
-    if reschedule is not None:
-        log_message(f"Task will be rescheduled in {reschedule:.0f} seconds (until 00:00 UTC).", level="info")
-    else:
-        log_message("No UTC clock available, using default value (12 hours).", level="warning")
-    return True, reschedule
+    return True, _midnight_reschedule(instance_index, 12 * 60 * 60)
 
 
 PET_ADVENTURE_CHESTS_RESCHEDULE_SECONDS = 5 * 60 * 60  # Default reschedule (chest 3 takes 5h)
@@ -801,11 +785,12 @@ def _finish_pet_adventure_starts(instance_index, result):
     press_android_back_button(instance_index)
     press_android_back_button(instance_index)
     if result == "no_attempts":
-        reschedule = get_seconds_until_utc_midnight(instance_index, fallback=PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS)
-        if reschedule is not None:
-            log_message(f"Daily chest attempts exhausted, rescheduling in {reschedule:.0f} seconds (until 00:00 UTC).", level="info")
-        else:
-            log_message("Daily chest attempts exhausted and no UTC clock available, using default value (6 hours).", level="warning")
+        reschedule = _midnight_reschedule(
+            instance_index,
+            PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS,
+            success_prefix="Daily chest attempts exhausted, rescheduling",
+            fallback_prefix="Daily chest attempts exhausted and no UTC clock available",
+        )
         return True, reschedule
     if result == "failed":
         log_message("Failed to start the pet adventure chests. Aborting task.", level="warning")
@@ -842,14 +827,12 @@ def send_pet_adventure_chests(instance_index):
         # When the daily attempts are exhausted the game hides the pet adventure
         # icon from the side menu: there is nothing left to do until the daily
         # reset, so reschedule to the next 00:00 UTC without checking inside.
-        reschedule = get_seconds_until_utc_midnight(instance_index, fallback=PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS)
-        if reschedule is not None:
-            log_message(
-                f"Pet adventure icon NOT found in side menu (daily attempts exhausted), rescheduling in {reschedule:.0f} seconds (until 00:00 UTC).",
-                level="info",
-            )
-        else:
-            log_message("Pet adventure icon NOT found in side menu and no UTC clock available, using default value (6 hours).", level="warning")
+        reschedule = _midnight_reschedule(
+            instance_index,
+            PET_ADVENTURE_CHESTS_DAILY_LIMIT_RESCHEDULE_SECONDS,
+            success_prefix="Pet adventure icon NOT found in side menu (daily attempts exhausted), rescheduling",
+            fallback_prefix="Pet adventure icon NOT found in side menu and no UTC clock available",
+        )
         return True, reschedule
 
     if not is_game_on_pet_adventure_screen(instance_index):
@@ -1078,7 +1061,7 @@ def _read_intel_reschedule(instance_index):
         try:
             timers = []
             for roi_name in ("intel_timer", "intel_timer2"):
-                timer = read_screen_time(instance_index, roi=get_roi(roi_name), screenshot_path=screenshot_path, quiet=True)
+                timer = read_screen_time(instance_index, roi=get_roi(roi_name), screenshot_path=screenshot_path, debug_label=roi_name, quiet=True)
                 if timer is not None:
                     timers.append((roi_name, timer))
             valid = [timer for _roi_name, timer in timers if timer >= INTEL_TIMER_MIN_SECONDS]
@@ -1086,9 +1069,6 @@ def _read_intel_reschedule(instance_index):
                 return valid[0]
             if timers:
                 log_message(f"Intel timer read too low: {timers}.", level="warning")
-            else:
-                for roi_name in ("intel_timer", "intel_timer2"):
-                    read_screen_time(instance_index, roi=get_roi(roi_name), screenshot_path=screenshot_path, debug_label=roi_name, quiet=True)
         finally:
             delete_temp_screenshot(screenshot_path)
     log_message("No reliable intel timer detected, using default value (4 hours).", level="warning")

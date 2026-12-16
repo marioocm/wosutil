@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from wosutil.app.profiles import delete_profile, save_profile
 from wosutil.config import DEFAULT_PROFILE_NAME
 from wosutil.tool.profiles.profile_manager import ProfileManager
 from wosutil.tool.tasks.task_definitions import get_all_task_ids
@@ -74,6 +75,39 @@ class TestProfileManagerDefaultProfile(unittest.TestCase):
             pm = ProfileManager(log_func=lambda *args, **kwargs: None)
 
         self.assertEqual(pm.profiles, {"Good": ["claim_idle"], "Empty": []})
+
+
+class TestProfileActions(unittest.TestCase):
+    """Profile edits must not leave memory and disk out of sync."""
+
+    class _Manager:
+        def __init__(self):
+            self.profiles = {"All": ["claim_idle"]}
+            self.save_ok = False
+
+        def save_profiles(self):
+            return self.save_ok
+
+    def test_failed_save_restores_the_previous_profile(self):
+        """A failed write keeps the old task list in memory."""
+        manager = self._Manager()
+        result = save_profile(manager, "All", ["claim_mail"])
+        self.assertFalse(result.ok)
+        self.assertEqual(manager.profiles["All"], ["claim_idle"])
+
+    def test_failed_new_profile_save_does_not_keep_the_profile(self):
+        """A new profile is removed again when persisting it fails."""
+        manager = self._Manager()
+        result = save_profile(manager, "New", ["claim_mail"])
+        self.assertFalse(result.ok)
+        self.assertNotIn("New", manager.profiles)
+
+    def test_failed_delete_restores_the_profile(self):
+        """A failed delete keeps the profile available in memory."""
+        manager = self._Manager()
+        result = delete_profile(manager, "All")
+        self.assertFalse(result.ok)
+        self.assertEqual(manager.profiles["All"], ["claim_idle"])
 
 
 if __name__ == "__main__":

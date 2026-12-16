@@ -7,7 +7,6 @@ import re
 import threading
 import time
 from pathlib import Path
-from typing import Optional
 
 import pyperclip
 from PIL import Image
@@ -25,7 +24,7 @@ class TemplateService:
 
     def __init__(self):
         """Start with no image loaded."""
-        self._image: Optional[Image.Image] = None
+        self._image: Image.Image | None = None
         self._rev = 0
         self._source = ""
         self._lock = threading.RLock()
@@ -90,8 +89,8 @@ class TemplateService:
 
     def save_crop(self, roi, path: str) -> str:
         """Crop the current image and save it under the templates directory."""
-        x, y, width, height = self._validated_roi(roi)
         with self._lock:
+            x, y, width, height = self._validated_roi(roi)
             if self._image is None:
                 raise TemplateError("Load or capture an image first.")
             target = self._target(path, "template.png")

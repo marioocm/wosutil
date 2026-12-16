@@ -61,11 +61,7 @@ def load_saved_tasks(schedule, instance_index):
     instance_entry = schedule.get(str(instance_index))
     if not isinstance(instance_entry, dict):
         return {}
-    saved_tasks = {}
-    for task_id, entry in instance_entry.items():
-        if isinstance(entry, dict) and _is_finite_number(entry.get("next_run_time")):
-            saved_tasks[task_id] = entry
-    return saved_tasks
+    return {task_id: entry for task_id, entry in instance_entry.items() if isinstance(entry, dict) and _is_finite_number(entry.get("next_run_time"))}
 
 
 def build_task_state(sorted_task_defs, saved_tasks, now=None):

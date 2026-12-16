@@ -5,7 +5,6 @@ import shutil
 import subprocess
 import sys
 from ctypes import wintypes
-from typing import Optional
 
 from wosutil.ui.windows import find_app_window
 
@@ -56,7 +55,7 @@ def _windll(name: str):
     return ctypes.__dict__["windll"][name]
 
 
-def pick_path(kind: str, title: str = "", initial: str = "") -> Optional[str]:
+def pick_path(kind: str, title: str = "", initial: str = "") -> str | None:
     """Open the native picker and return the selected absolute path.
 
     Args:
@@ -76,7 +75,7 @@ def pick_path(kind: str, title: str = "", initial: str = "") -> Optional[str]:
     return _pick_linux(kind, title, initial)
 
 
-def _pick_windows(kind: str, title: str, initial: str) -> Optional[str]:
+def _pick_windows(kind: str, title: str, initial: str) -> str | None:
     """Open the Win32 shell dialog with COM initialized for this thread."""
     ole32 = _windll("ole32")
     initialized = ole32.CoInitialize(None) in (0, 1)
@@ -89,7 +88,7 @@ def _pick_windows(kind: str, title: str, initial: str) -> Optional[str]:
             ole32.CoUninitialize()
 
 
-def _pick_directory_windows(title: str) -> Optional[str]:
+def _pick_directory_windows(title: str) -> str | None:
     """Open the standard folder picker."""
     shell32 = _windll("shell32")
     shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
@@ -117,7 +116,7 @@ def _pick_directory_windows(title: str) -> Optional[str]:
         _windll("ole32").CoTaskMemFree(pidl)
 
 
-def _pick_file_windows(title: str, initial: str) -> Optional[str]:
+def _pick_file_windows(title: str, initial: str) -> str | None:
     """Open the standard file picker."""
     comdlg32 = _windll("comdlg32")
     comdlg32.GetOpenFileNameW.restype = wintypes.BOOL
@@ -138,7 +137,7 @@ def _pick_file_windows(title: str, initial: str) -> Optional[str]:
     return buffer.value or None
 
 
-def _pick_linux(kind: str, title: str, initial: str) -> Optional[str]:
+def _pick_linux(kind: str, title: str, initial: str) -> str | None:
     """Use Zenity or KDialog when available."""
     zenity = shutil.which("zenity")
     if zenity:
@@ -158,13 +157,13 @@ def _pick_linux(kind: str, title: str, initial: str) -> Optional[str]:
     return None
 
 
-def _pick_macos(kind: str) -> Optional[str]:
+def _pick_macos(kind: str) -> str | None:
     """Use AppleScript's native picker."""
     command = "choose folder" if kind == "directory" else "choose file"
     return _run_picker(["osascript", "-e", f"POSIX path of ({command})"])
 
 
-def _run_picker(arguments: list) -> Optional[str]:
+def _run_picker(arguments: list) -> str | None:
     """Run a picker command and return its selected path."""
     result = subprocess.run(arguments, capture_output=True, text=True, check=False)
     if result.returncode != 0:

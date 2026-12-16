@@ -482,6 +482,12 @@ class TestEnsureHeroRecruitScreen(unittest.TestCase):
         self.assertFalse(ensure_hero_recruit_screen(0))
         self.assertEqual(self.go.call_count, 3)
 
+    def test_checks_the_screen_after_the_last_navigation(self):
+        """A screen reached by the final navigation attempt is reported as reached."""
+        self.is_on_screen.side_effect = [False, False, False, True]
+        self.assertTrue(ensure_hero_recruit_screen(0))
+        self.assertEqual(self.go.call_count, 3)
+
 
 class TestGoHeroRecruitScreen(unittest.TestCase):
     """Test cases for the navigation to the hero recruit screen."""

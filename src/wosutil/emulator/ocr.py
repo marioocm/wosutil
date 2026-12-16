@@ -13,53 +13,36 @@ instance state; the ONNX Runtime sessions themselves are thread-safe.
 """
 
 import threading
-from typing import List, Tuple
+from typing import Any
 
 import numpy as np
 
 from wosutil.utils import log_message
 
-Box = Tuple[int, int, int, int]
-Line = Tuple[str, Box]
-WordLine = List[Tuple[str, Box]]
+Box = tuple[int, int, int, int]
+Line = tuple[str, Box]
+WordLine = list[tuple[str, Box]]
 
 MIN_SCORE = 0.5
 
 _init_lock = threading.Lock()
-_det_engine = None
-_rec_engine = None
+_engines: dict[str, Any] = {"det": None, "rec": None}
 _det_call_lock = threading.Lock()
 _rec_call_lock = threading.Lock()
 
 
-def _load_engine(engine_name: str):
-    global _det_engine, _rec_engine
-    from rapidocr import RapidOCR
+def _get_engine(engine_name: str):
+    """Return a RapidOCR engine, loading it on first use."""
+    engine = _engines[engine_name]
+    if engine is None:
+        with _init_lock:
+            engine = _engines[engine_name]
+            if engine is None:
+                from rapidocr import RapidOCR
 
-    engine = RapidOCR(params={"Global.log_level": "warning"})
-    if engine_name == "det":
-        _det_engine = engine
-    else:
-        _rec_engine = engine
+                engine = RapidOCR(params={"Global.log_level": "warning"})
+                _engines[engine_name] = engine
     return engine
-
-
-def _get_det_engine():
-    """Return the detection + recognition engine, loading it on first use."""
-    if _det_engine is None:
-        with _init_lock:
-            if _det_engine is None:
-                return _load_engine("det")
-    return _det_engine
-
-
-def _get_rec_engine():
-    """Return the recognition-only engine, loading it on first use."""
-    if _rec_engine is None:
-        with _init_lock:
-            if _rec_engine is None:
-                return _load_engine("rec")
-    return _rec_engine
 
 
 def _quad_to_box(quad) -> Box:
@@ -87,7 +70,7 @@ def _fallback_words(text: str, box: Box) -> WordLine:
     total_chars = sum(len(part) for part in parts)
     words: WordLine = []
     for part in parts:
-        part_width = max(1, int(round(width * len(part) / total_chars)))
+        part_width = max(1, round(width * len(part) / total_chars))
         words.append((part, (x, y, part_width, height)))
         x += part_width
     return words
@@ -103,13 +86,13 @@ def _fallback_chars(text: str, box: Box) -> WordLine:
     return [(char, (x + index * char_width, y, char_width, height)) for index, char in enumerate(chars)]
 
 
-def _detect(img_bgr: np.ndarray, single_char: bool = False) -> Tuple[List[Line], List[WordLine]]:
+def _detect(img_bgr: np.ndarray, single_char: bool = False) -> tuple[list[Line], list[WordLine]]:
     """Run detection + recognition and return line and word boxes."""
     if img_bgr is None or img_bgr.size == 0:
         return [], []
     try:
         with _det_call_lock:
-            result = _get_det_engine()(
+            result = _get_engine("det")(
                 img_bgr,
                 use_det=True,
                 use_cls=False,
@@ -127,8 +110,8 @@ def _detect(img_bgr: np.ndarray, single_char: bool = False) -> Tuple[List[Line],
         return [], []
 
     word_results = getattr(result, "word_results", None)
-    lines: List[Line] = []
-    word_lines: List[WordLine] = []
+    lines: list[Line] = []
+    word_lines: list[WordLine] = []
     for index, text in enumerate(texts):
         if not text.strip() or index >= len(boxes) or not _has_ascii_alnum(text):
             continue
@@ -149,24 +132,24 @@ def _detect(img_bgr: np.ndarray, single_char: bool = False) -> Tuple[List[Line],
     return lines, word_lines
 
 
-def read_chars(img_bgr: np.ndarray) -> List[Line]:
+def read_chars(img_bgr: np.ndarray) -> list[Line]:
     """Read every character of a BGR image, returning (char, (x, y, w, h)) pairs."""
     chars = [char for line in _detect(img_bgr, single_char=True)[1] for char in line]
     chars.sort(key=lambda item: (item[1][1], item[1][0]))
     return chars
 
 
-def read_lines(img_bgr: np.ndarray) -> List[Line]:
+def read_lines(img_bgr: np.ndarray) -> list[Line]:
     """Read the text lines of a BGR image, returning (text, (x, y, w, h)) pairs."""
     return _detect(img_bgr)[0]
 
 
-def read_word_lines(img_bgr: np.ndarray) -> List[WordLine]:
+def read_word_lines(img_bgr: np.ndarray) -> list[WordLine]:
     """Read the text lines of a BGR image, keeping each line's word boxes."""
     return _detect(img_bgr)[1]
 
 
-def read_line(img_bgr: np.ndarray) -> Tuple[str, float]:
+def read_line(img_bgr: np.ndarray) -> tuple[str, float]:
     """Read a single text line with recognition only, returning (text, confidence).
 
     This skips text detection, which is both faster and more reliable for the
@@ -176,7 +159,7 @@ def read_line(img_bgr: np.ndarray) -> Tuple[str, float]:
         return "", 0.0
     try:
         with _rec_call_lock:
-            result = _get_rec_engine()(
+            result = _get_engine("rec")(
                 img_bgr,
                 use_det=False,
                 use_cls=False,

@@ -62,8 +62,11 @@ def open_app_window(url: str) -> bool:
     Returns:
         bool: False when no browser could be launched.
     """
-    profile_dir = cache_dir() / "browser"
-    profile_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        profile_dir = cache_dir() / "browser"
+        profile_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return _open_default_browser(url)
     arguments = [
         f"--app={url}",
         f"--user-data-dir={profile_dir}",
@@ -87,6 +90,11 @@ def open_app_window(url: str) -> bool:
             continue
         return True
 
+    return _open_default_browser(url)
+
+
+def _open_default_browser(url: str) -> bool:
+    """Open the URL in the default browser when no Chromium is available."""
     try:
         return bool(webbrowser.open(url))
     except OSError:

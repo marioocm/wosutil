@@ -21,7 +21,7 @@ can be scheduled to those instants.
 import datetime
 import re
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 from PIL import Image
 
@@ -40,11 +40,11 @@ from wosutil.utils import log_message
 
 # Per-instance cache of the last read game clock, with the wall-clock
 # timestamp (epoch seconds) when it was read.
-_UTC_CACHE: Dict[int, Tuple[Tuple[int, int, int, int, int], float]] = {}
+_UTC_CACHE: dict[int, tuple[tuple[int, int, int, int, int], float]] = {}
 
 # Per-instance cache of the Bear Hunt events read from the task list, as
 # (year, month, day, hour, minute) UTC tuples.
-_BEAR_HUNT_CACHE: Dict[int, List[Tuple[int, int, int, int, int]]] = {}
+_BEAR_HUNT_CACHE: dict[int, list[tuple[int, int, int, int, int]]] = {}
 
 UTC_SECONDS_PER_DAY = 24 * 60 * 60
 
@@ -97,7 +97,7 @@ def _is_valid_task_list_date(year: int, month: int, day: int) -> bool:
     return True
 
 
-def _repair_task_list_date(year: int, month: int, day: int) -> Optional[Tuple[int, int, int]]:
+def _repair_task_list_date(year: int, month: int, day: int) -> tuple[int, int, int] | None:
     """Return the date of a banner, undoing a common OCR digit swap.
 
     The day digits are sometimes read in reverse ('2026/10/17' read as
@@ -123,13 +123,13 @@ def _repair_task_list_date(year: int, month: int, day: int) -> Optional[Tuple[in
     return None
 
 
-def _merge_task_list_headers(headers: List[Tuple[int, Optional[Tuple[int, int, int]]]]) -> List[Tuple[int, Optional[Tuple[int, int, int]]]]:
+def _merge_task_list_headers(headers: list[tuple[int, tuple[int, int, int] | None]]) -> list[tuple[int, tuple[int, int, int] | None]]:
     """Drop duplicate date banners read at nearly the same y coordinate.
 
     Unreadable banners (stored as None) are kept as barriers so the entries
     below them are not dated with an earlier banner.
     """
-    merged: List[Tuple[int, Optional[Tuple[int, int, int]]]] = []
+    merged: list[tuple[int, tuple[int, int, int] | None]] = []
     for y, date in sorted(headers, key=lambda header: header[0]):
         if merged and merged[-1][1] == date and abs(y - merged[-1][0]) <= _TASK_LIST_HEADER_MERGE_Y:
             continue
@@ -138,10 +138,10 @@ def _merge_task_list_headers(headers: List[Tuple[int, Optional[Tuple[int, int, i
 
 
 def parse_task_list_schedule(
-    words: Sequence[Tuple[str, Tuple[int, int, int, int]]],
-    today: Tuple[int, int, int],
+    words: Sequence[tuple[str, tuple[int, int, int, int]]],
+    today: tuple[int, int, int],
     infer_leading_today: bool = False,
-) -> Tuple[List[Tuple[int, int, int, int, int]], List[Tuple[int, int, int]]]:
+) -> tuple[list[tuple[int, int, int, int, int]], list[tuple[int, int, int]]]:
     """Extract the UTC date and time of every 'Bear Hunt' entry in the task list.
 
     The list is walked top to bottom: date banners ('Today' or 'YYYY/M/D') set
@@ -168,7 +168,7 @@ def parse_task_list_schedule(
             (year, month, day, hour, minute) Bear Hunt times and headers the
             sorted (year, month, day) dates of the readable banners found.
     """
-    headers: List[Tuple[int, Optional[Tuple[int, int, int]]]] = []
+    headers: list[tuple[int, tuple[int, int, int] | None]] = []
     for word, (_x, y, _w, _h) in words:
         date_match = _TASK_LIST_DATE_RE.search(word)
         if date_match:
@@ -185,7 +185,7 @@ def parse_task_list_schedule(
         row_y = y + h // 2
         if not any(_normalize_task_list_word(other) == "hunt" and abs((oy + oh // 2) - row_y) <= _TASK_LIST_WORD_ROW_Y and 0 < ox - x <= 130 for other, (ox, oy, _ow, oh) in words):
             continue
-        date: Optional[Tuple[int, int, int]] = None
+        date: tuple[int, int, int] | None = None
         has_header = False
         for _hy, header_date in reversed(headers):
             if _hy < y:
@@ -200,7 +200,7 @@ def parse_task_list_schedule(
             if not infer_leading_today:
                 continue
             date = today
-        best: Optional[Tuple[int, int, int]] = None
+        best: tuple[int, int, int] | None = None
         for other, (ox, oy, _ow, oh) in words:
             time_match = _TASK_LIST_TIME_RE.match(other)
             if not time_match or ox < _TASK_LIST_TIME_MIN_X:
@@ -225,7 +225,7 @@ def parse_task_list_schedule(
     return sorted(events), [date for _y, date in headers if date is not None]
 
 
-def _task_list_uses_utc_time(panel: Image.Image) -> Optional[bool]:
+def _task_list_uses_utc_time(panel: Image.Image) -> bool | None:
     """OCR the time mode label at the top of the task list panel.
 
     Args:
@@ -245,7 +245,7 @@ def _task_list_uses_utc_time(panel: Image.Image) -> Optional[bool]:
     return None
 
 
-def _take_task_list_panel_image(instance_index: int) -> Optional[Image.Image]:
+def _take_task_list_panel_image(instance_index: int) -> Image.Image | None:
     """Take a screenshot and crop it to the task list panel ROI.
 
     Args:
@@ -316,7 +316,7 @@ def _ensure_task_list_utc_time(instance_index: int) -> bool:
     return False
 
 
-def _read_task_list_bear_hunt_times(instance_index: int, utc: Tuple[int, int, int, int, int]) -> List[Tuple[int, int, int, int, int]]:
+def _read_task_list_bear_hunt_times(instance_index: int, utc: tuple[int, int, int, int, int]) -> list[tuple[int, int, int, int, int]]:
     """Read every 'Bear Hunt' entry of the open task list, scrolling down if needed.
 
     The list is read page by page; a scroll is repeated while new content
@@ -388,7 +388,7 @@ def _read_task_list_bear_hunt_times(instance_index: int, utc: Tuple[int, int, in
     return sorted(events)
 
 
-def set_cached_utc_time(instance_index: int, utc: Optional[Tuple[int, int, int, int, int]]) -> None:
+def set_cached_utc_time(instance_index: int, utc: tuple[int, int, int, int, int] | None) -> None:
     """Store (or clear) the last read game clock for an instance.
 
     Args:
@@ -402,7 +402,7 @@ def set_cached_utc_time(instance_index: int, utc: Optional[Tuple[int, int, int, 
         _UTC_CACHE[instance_index] = (utc, time.time())
 
 
-def get_cached_utc_time(instance_index: int) -> Optional[Tuple[int, int, int, int, int]]:
+def get_cached_utc_time(instance_index: int) -> tuple[int, int, int, int, int] | None:
     """Return the last read game clock for an instance, or None if not read yet.
 
     Args:
@@ -417,7 +417,7 @@ def get_cached_utc_time(instance_index: int) -> Optional[Tuple[int, int, int, in
     return cached[0]
 
 
-def set_cached_bear_hunt_times(instance_index: int, times: Sequence[Tuple[int, int, int, int, int]]) -> None:
+def set_cached_bear_hunt_times(instance_index: int, times: Sequence[tuple[int, int, int, int, int]]) -> None:
     """Store the Bear Hunt event times read from the task list for an instance.
 
     Args:
@@ -427,7 +427,7 @@ def set_cached_bear_hunt_times(instance_index: int, times: Sequence[Tuple[int, i
     _BEAR_HUNT_CACHE[instance_index] = list(times)
 
 
-def get_cached_bear_hunt_times(instance_index: int) -> List[Tuple[int, int, int, int, int]]:
+def get_cached_bear_hunt_times(instance_index: int) -> list[tuple[int, int, int, int, int]]:
     """Return the cached Bear Hunt event times for an instance.
 
     Args:
@@ -441,7 +441,7 @@ def get_cached_bear_hunt_times(instance_index: int) -> List[Tuple[int, int, int,
 
 
 def clear_cached_utc_times() -> None:
-    """Clear the whole UTC clock and Bear Hunt caches (used by tests)."""
+    """Clear the whole UTC clock and Bear Hunt caches."""
     _UTC_CACHE.clear()
     _BEAR_HUNT_CACHE.clear()
 
@@ -475,7 +475,7 @@ def sync_utc_time(instance_index: int) -> bool:
     utc = read_screen_utc_time(instance_index, roi=ROI["world_schedule_utc"], debug_label="world_schedule_utc")
     set_cached_utc_time(instance_index, utc)
 
-    bear_hunts: List[Tuple[int, int, int, int, int]] = []
+    bear_hunts: list[tuple[int, int, int, int, int]] = []
     if utc is not None:
         # Reset the previous schedule before reading the new list: the task
         # list is the single source of truth, and a hunt whose time changed
@@ -494,7 +494,7 @@ def sync_utc_time(instance_index: int) -> bool:
     return True
 
 
-def _current_utc_seconds_of_day(instance_index: int) -> Optional[float]:
+def _current_utc_seconds_of_day(instance_index: int) -> float | None:
     """Estimated current UTC time of day (seconds since 00:00:00) for an instance.
 
     The cached game clock is extrapolated with the real time elapsed since it
@@ -516,7 +516,7 @@ def _current_utc_seconds_of_day(instance_index: int) -> Optional[float]:
     return float(hour * 3600 + minute * 60 + second + elapsed) % UTC_SECONDS_PER_DAY
 
 
-def get_seconds_until_utc_midnight(instance_index: int, fallback: Optional[float] = None) -> Optional[float]:
+def get_seconds_until_utc_midnight(instance_index: int, fallback: float | None = None) -> float | None:
     """Seconds until the next 00:00 UTC according to the cached game clock.
 
     When the clock says exactly 00:00:00 the task waits a full day, since the

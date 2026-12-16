@@ -7,7 +7,6 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Optional
 from urllib.parse import unquote
 
 from wosutil.ui.contract import API_VERSION
@@ -28,7 +27,7 @@ class UiBundle:
     path: Path
     ui_version: str
     api_version: int
-    manifest: Optional[dict]
+    manifest: dict | None
 
 
 def cache_dir() -> Path:
@@ -47,15 +46,6 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def sha256_file(path: Path) -> str:
-    """Return the lowercase hexadecimal SHA-256 of a file."""
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def is_safe_relative_path(value: str) -> bool:
     """Return True when a manifest path stays inside the bundle directory.
 
@@ -70,7 +60,7 @@ def is_safe_relative_path(value: str) -> bool:
     return bool(parts) and all(part not in ("", ".", "..") for part in parts)
 
 
-def safe_join(root: Path, url_path: str) -> Optional[Path]:
+def safe_join(root: Path, url_path: str) -> Path | None:
     """Resolve a URL path inside ``root`` and return it only when it is a file.
 
     Args:
@@ -86,16 +76,16 @@ def safe_join(root: Path, url_path: str) -> Optional[Path]:
         relative = "index.html"
     if "\x00" in relative:
         return None
-    root_resolved = root.resolve()
-    candidate = (root_resolved / relative).resolve()
     try:
+        root_resolved = root.resolve()
+        candidate = (root_resolved / relative).resolve()
         candidate.relative_to(root_resolved)
-    except ValueError:
+    except (OSError, ValueError):
         return None
     return candidate if candidate.is_file() else None
 
 
-def load_ui_bundle(path: Optional[Path]) -> Optional[UiBundle]:
+def load_ui_bundle(path: Path | None) -> UiBundle | None:
     """Validate a bundle directory.
 
     A manifest-less directory with an ``index.html`` is accepted as a dev
@@ -124,7 +114,7 @@ def load_ui_bundle(path: Optional[Path]) -> Optional[UiBundle]:
     return UiBundle(path=path, ui_version=ui_version, api_version=API_VERSION, manifest=manifest)
 
 
-def resolve_ui_bundle() -> Optional[UiBundle]:
+def resolve_ui_bundle() -> UiBundle | None:
     """Find the UI bundle to serve.
 
     Order: the ``WOSUTIL_UI_DIR`` override, the downloaded cache, the bundle

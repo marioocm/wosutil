@@ -7,9 +7,10 @@ import secrets
 import sys
 import threading
 import time
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Optional, cast
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 from wosutil.app.actions import ActionResult
@@ -201,9 +202,9 @@ class AppServer:
     def __init__(
         self,
         service: Any,
-        bundle: Optional[UiBundle] = None,
-        startup: Optional[dict] = None,
-        token: Optional[str] = None,
+        bundle: UiBundle | None = None,
+        startup: dict | None = None,
+        token: str | None = None,
         host: str = "127.0.0.1",
         port: int = 0,
     ):
@@ -227,9 +228,9 @@ class AppServer:
         self._requested_port = port
         self._port = port
 
-        self._httpd: Optional[_UiHttpServer] = None
-        self._thread: Optional[threading.Thread] = None
-        self._watchdog: Optional[threading.Thread] = None
+        self._httpd: _UiHttpServer | None = None
+        self._thread: threading.Thread | None = None
+        self._watchdog: threading.Thread | None = None
         self._stopping = threading.Event()
         self._stopped = threading.Event()
         self._stop_lock = threading.Lock()
@@ -237,7 +238,7 @@ class AppServer:
         self._activity_lock = threading.Lock()
         self._last_activity = 0.0
         self._seen_request = False
-        self._suspend_deadline: Optional[float] = None
+        self._suspend_deadline: float | None = None
         self._watchdog_enabled = True
 
     @property
@@ -296,7 +297,7 @@ class AppServer:
             httpd.server_close()
         self._stopped.set()
 
-    def wait(self, timeout: Optional[float] = None) -> bool:
+    def wait(self, timeout: float | None = None) -> bool:
         """Block until the server stops.
 
         Args:
@@ -398,7 +399,7 @@ class AppServer:
             return {"ok": False, "error": str(exc)}
         return {"ok": bool(result.ok), "error": result.error}
 
-    def check_watchdog(self, now: Optional[float] = None) -> bool:
+    def check_watchdog(self, now: float | None = None) -> bool:
         """Close the app when the page is gone, and report whether it did.
 
         Args:
@@ -570,74 +571,24 @@ class _UiRequestHandler(BaseHTTPRequestHandler):
             self._json({"ok": True, "path": selected})
             return
 
-        if path == "/api/template/capture":
+        if path.startswith("/api/template/"):
             payload = self._read_json()
             if payload is None:
                 return
             try:
-                info = self.app.templates.capture(_require_int(payload, "index"))
+                response = self._handle_template_post(path, payload)
             except (TemplateError, ValueError) as exc:
                 self._json({"ok": False, "error": str(exc)})
                 return
-            self._json({"ok": True, "image": info})
-            return
-
-        if path == "/api/template/load":
-            payload = self._read_json()
-            if payload is None:
+            if response is None:
+                self._json({"ok": False, "error": "Not found."}, status=404)
                 return
-            try:
-                info = self.app.templates.load(str(payload.get("path") or ""))
-            except TemplateError as exc:
-                self._json({"ok": False, "error": str(exc)})
-                return
-            self._json({"ok": True, "image": info})
-            return
-
-        if path == "/api/template/save":
-            payload = self._read_json()
-            if payload is None:
-                return
-            try:
-                saved = self.app.templates.save_crop(payload.get("roi"), str(payload.get("path") or ""))
-            except TemplateError as exc:
-                self._json({"ok": False, "error": str(exc)})
-                return
-            self._json({"ok": True, "path": saved})
-            return
-
-        if path == "/api/template/save-full":
-            payload = self._read_json()
-            if payload is None:
-                return
-            try:
-                saved = self.app.templates.save_full(str(payload.get("path") or ""))
-            except TemplateError as exc:
-                self._json({"ok": False, "error": str(exc)})
-                return
-            self._json({"ok": True, "path": saved})
-            return
-
-        if path == "/api/template/copy":
-            payload = self._read_json()
-            if payload is None:
-                return
-            try:
-                self.app.templates.copy(str(payload.get("text") or ""))
-            except TemplateError as exc:
-                self._json({"ok": False, "error": str(exc)})
-                return
-            self._json({"ok": True})
+            self._json(response)
             return
 
         self._discard_body()
 
-        if path == "/api/heartbeat":
-            self.app.resume()
-            self._json({"ok": True})
-            return
-
-        if path == "/api/resume":
+        if path in {"/api/heartbeat", "/api/resume"}:
             self.app.resume()
             self._json({"ok": True})
             return
@@ -653,6 +604,22 @@ class _UiRequestHandler(BaseHTTPRequestHandler):
             return
 
         self._json({"ok": False, "error": "Not found."}, status=404)
+
+    def _handle_template_post(self, path: str, payload: dict) -> dict | None:
+        """Run one Template Creator command and return its JSON response."""
+        templates = self.app.templates
+        if path == "/api/template/capture":
+            return {"ok": True, "image": templates.capture(_require_int(payload, "index"))}
+        if path == "/api/template/load":
+            return {"ok": True, "image": templates.load(str(payload.get("path") or ""))}
+        if path == "/api/template/save":
+            return {"ok": True, "path": templates.save_crop(payload.get("roi"), str(payload.get("path") or ""))}
+        if path == "/api/template/save-full":
+            return {"ok": True, "path": templates.save_full(str(payload.get("path") or ""))}
+        if path == "/api/template/copy":
+            templates.copy(str(payload.get("text") or ""))
+            return {"ok": True}
+        return None
 
     def _authorized(self, query: dict) -> bool:
         """Check the header, query or cookie token.
@@ -749,16 +716,22 @@ class _UiRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(f"event: {event_type}\ndata: {payload}\n\n".encode())
         self.wfile.flush()
 
-    def _read_json(self) -> Optional[dict]:
+    def _read_json(self) -> dict | None:
         """Read and decode the JSON request body."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
+            self.close_connection = True
             self._json({"ok": False, "error": "Invalid Content-Length."}, status=400)
             return None
-        if length <= 0:
+        if length < 0:
+            self.close_connection = True
+            self._json({"ok": False, "error": "Invalid Content-Length."}, status=400)
+            return None
+        if length == 0:
             return {}
         if length > MAX_BODY_BYTES:
+            self.close_connection = True
             self._json({"ok": False, "error": "Request too large."}, status=413)
             return None
         try:
@@ -776,8 +749,12 @@ class _UiRequestHandler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
+            self.close_connection = True
             return
-        if length <= 0 or length > MAX_BODY_BYTES:
+        if length <= 0:
+            return
+        if length > MAX_BODY_BYTES:
+            self.close_connection = True
             return
         with contextlib.suppress(OSError):
             self.rfile.read(length)

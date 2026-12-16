@@ -648,7 +648,7 @@ class TestReadIntelReschedule(unittest.TestCase):
             result = _read_intel_reschedule(0)
 
         self.assertEqual(result, 4 * 60 * 60)
-        self.assertEqual(read_time.call_count, 4)
+        self.assertEqual(read_time.call_count, 2)
 
 
 if __name__ == "__main__":

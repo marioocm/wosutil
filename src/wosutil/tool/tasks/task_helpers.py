@@ -61,8 +61,6 @@ PET_ADVENTURE_CHEST_MAX_STARTS = 5  # Max start attempts per run (4 chests per d
 
 PET_ADVENTURE_CHEST_SELECT_RETRY_SECONDS = 1.0  # Wait before retrying the select pet search
 
-PET_ADVENTURE_CHEST_RETRY_SECONDS = 2.0  # Wait before re-detecting after a failed detection
-
 PET_ADVENTURE_CHEST_START_RETRY_ATTEMPTS = 3  # Re-detect attempts while starting chests
 
 PET_ADVENTURE_CHEST_START_RETRY_SECONDS = 2.0  # Wait between start re-detection attempts
@@ -1190,13 +1188,12 @@ def do_intel_exploration(instance_index):
     while time.time() - start < 30:
         stop_signal.check()
         screenshot_path = take_screenshot(instance_index)
-        if screenshot_path and victory_template:
-            found, _ = find_template_center_on_screen(victory_template, screenshot_path, roi=victory_roi, grayscale=True)
-            delete_temp_screenshot(screenshot_path)
-            if found:
-                break
-        elif screenshot_path:
-            delete_temp_screenshot(screenshot_path)
+        if screenshot_path:
+            try:
+                if victory_template and find_template_center_on_screen(victory_template, screenshot_path, roi=victory_roi, grayscale=True)[0]:
+                    break
+            finally:
+                delete_temp_screenshot(screenshot_path)
         time.sleep(4 if first_retry else 5)
         first_retry = False
     press_android_back_button(instance_index)
@@ -1226,8 +1223,7 @@ def _train_troop_camp(instance_index):
         stop_signal.check()
 
         if is_game_on_screen(instance_index, "troop_train_speed_up", "troop_train_speed_up"):
-            seconds = read_screen_time(instance_index, roi=get_roi("troop_train_timer"), debug_label="troop_train_timer")
-            return seconds
+            return read_screen_time(instance_index, roi=get_roi("troop_train_timer"), debug_label="troop_train_timer")
 
         # No troops being trained: try to promote the existing ones first.
         digit_position = find_first_non_zero_digit_position(instance_index, roi=get_roi("troop_promote_text"))

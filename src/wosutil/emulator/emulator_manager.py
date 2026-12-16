@@ -103,14 +103,13 @@ def get_active_backend():
     return _active_backend
 
 
-def execute_adb_command(command_parts, instance_index, timeout=10, log_errors_as_info=None):
+def execute_adb_command(command_parts, instance_index, timeout=10):
     """Executes an ADB command on the active emulator backend.
 
     Args:
         command_parts (list): Command parts to execute.
-        timeout (int): Command timeout in seconds (reduced from 15 to 10).
-        log_errors_as_info (str, optional): If provided, log errors as info with this prefix.
         instance_index (int): Emulator instance index.
+        timeout (int): Command timeout in seconds.
 
     Returns:
         subprocess.CompletedProcess: Command execution result.
@@ -118,20 +117,18 @@ def execute_adb_command(command_parts, instance_index, timeout=10, log_errors_as
     stop_signal.check()
     backend = get_active_backend()
     serial = backend.get_serial(instance_index)
-    short_command = " ".join(["adb", "-s", serial] + command_parts)
+    short_command = " ".join(["adb", "-s", serial, *command_parts])
 
     log_message(f"Executing on instance {instance_index}: {short_command}", level="adb")
 
     result = backend.adb.run(serial, command_parts, timeout=timeout)
     if result is None:
         log_message(f"ADB command timed out after {timeout} seconds on instance {instance_index}: {short_command}", level="error")
-        if log_errors_as_info:
-            log_message(f"Error executing ADB command on instance {instance_index}: command timed out", level="error")
         return None
 
     # adb pull/push writes normal progress ("1 file pulled...") to stderr:
     # only treat stderr as a warning when the command actually failed.
-    if result.stderr and not log_errors_as_info and result.returncode != 0:
+    if result.stderr and result.returncode != 0:
         log_message(f"ADB stderr on instance {instance_index}: {result.stderr}", level="warning")
     return result
 
@@ -250,10 +247,9 @@ def is_wos_running(instance_index, verbose=True):
         if verbose:
             log_message(f"Whiteout Survival is already running on instance {instance_index}.", level="success")
         return True
-    else:
-        if verbose:
-            log_message(f"Whiteout Survival is not running on instance {instance_index}.", level="info")
-        return False
+    if verbose:
+        log_message(f"Whiteout Survival is not running on instance {instance_index}.", level="info")
+    return False
 
 
 def is_wos_installed(instance_index, retries=3):
@@ -420,13 +416,12 @@ def click_on(coordinate_name, instance_index, delay=CLICK_DELAY, clicks=1):
         bool: True if click was successful, False if coordinate not found.
     """
     coordinates = get_coordinates(coordinate_name)
-    if coordinates:
-        x, y = coordinates
-        click_on_coordinates(x, y, instance_index, delay, clicks)
-        return True
-    else:
+    if not coordinates:
         log_message(f"Could not click on '{coordinate_name}' on instance {instance_index}: coordinate not found", level="error")
         return False
+    x, y = coordinates
+    click_on_coordinates(x, y, instance_index, delay, clicks)
+    return True
 
 
 # Lateral pixels for the anti-fling wiggle at the end of a held scroll (see
@@ -600,13 +595,12 @@ def launch_game_activity(instance_index):
     """
     log_message(f"Starting Whiteout Survival on instance {instance_index}...", level="info")
     result = execute_adb_command(["shell", "am", "start", "-n", f"{WHITEOUT_PACKAGE}/{WHITEOUT_ACTIVITY}"], instance_index)
-    if not result or result.returncode != 0:
-        log_message(f"Could not start the main activity '{WHITEOUT_ACTIVITY}' on instance {instance_index}. Attempting to start with the general launcher...", level="warning")
-        # Fall back to the general launcher when the main activity is unknown.
-        result_alt = execute_adb_command(["shell", "monkey", "-p", WHITEOUT_PACKAGE, "1"], instance_index)
-        return result_alt and result_alt.returncode == 0
-
-    return True
+    if result and result.returncode == 0:
+        return True
+    log_message(f"Could not start the main activity '{WHITEOUT_ACTIVITY}' on instance {instance_index}. Attempting to start with the general launcher...", level="warning")
+    # Fall back to the general launcher when the main activity is unknown.
+    result_alt = execute_adb_command(["shell", "monkey", "-p", WHITEOUT_PACKAGE, "1"], instance_index)
+    return bool(result_alt and result_alt.returncode == 0)
 
 
 def restart_adb_server():
@@ -660,9 +654,8 @@ def check_emulator_health(instance_index):
     if result and result.returncode == 0:
         log_message(f"Emulator instance {instance_index} is healthy.", level="success")
         return True
-    else:
-        log_message(f"Emulator instance {instance_index} appears to be hanging or unresponsive.", level="warning")
-        return False
+    log_message(f"Emulator instance {instance_index} appears to be hanging or unresponsive.", level="warning")
+    return False
 
 
 def force_restart_emulator(instance_index, backend=None, boot_timeout=60):

@@ -80,3 +80,21 @@ class ApplyPreferencesTests(unittest.TestCase):
         self.assertTrue(result.emulator_changed)
         self.assertEqual(result.emulator, "ldplayer")
         self.assertIn("ldplayer", saved["emulator_paths"])
+
+    def test_omitted_task_order_preserves_saved_priorities(self):
+        """A partial payload that omits task_order must not wipe saved priorities."""
+        result, saved, _logs = self._apply({"emulator": "mumu"}, saved={"task_priorities": {"a": 2, "b": 1}})
+        self.assertTrue(result.ok)
+        self.assertEqual(saved["task_priorities"], {"a": 2, "b": 1})
+
+    def test_failed_save_restores_task_priorities(self):
+        """Task priorities stay unchanged when persisting preferences fails."""
+        tasks = {key: dict(value) for key, value in TASKS.items()}
+        with (
+            patch("wosutil.app.preferences.load_preferences", return_value={}),
+            patch("wosutil.app.preferences.save_preferences", return_value=False),
+        ):
+            result = apply_preferences({"task_order": ["a", "b"]}, tasks, lambda *_: None)
+        self.assertFalse(result.ok)
+        self.assertEqual(tasks["a"]["priority"], 2)
+        self.assertEqual(tasks["b"]["priority"], 1)

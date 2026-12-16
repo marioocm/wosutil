@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from wosutil.app.service import WosUtilService
 from wosutil.emulator.emulator_manager import set_active_backend
+from wosutil.stop import stop_signal
 
 TASKS = {"a": {"id": "a", "name": "Task A", "priority": 1, "description": ""}}
 
@@ -16,9 +17,11 @@ class FakeBackend:
         """Initialize the stub."""
         self.warnings = list(warnings or [])
         self.started = 0
+        self.adb_checks = 0
 
     def check_adb_access(self):
         """Return the configured ADB warnings."""
+        self.adb_checks += 1
         return list(self.warnings)
 
     def get_instances(self):
@@ -60,9 +63,10 @@ class ServiceTestCase(unittest.TestCase):
         self.service = None
 
     def tearDown(self):
-        """Release the service observers."""
+        """Release the service observers and reset the shared stop signal."""
         if self.service is not None:
             self.service.close()
+        stop_signal.clear()
         set_active_backend(None)
 
     def _make_service(self, backend=None, cached_instances=None):
@@ -133,6 +137,19 @@ class ServiceTestCase(unittest.TestCase):
         service._selection["0"]["profile"] = "Missing"
         self.assertEqual(service.snapshot()["instances"][0]["profile"], "All")
         self.assertEqual(service.selected_instances(), [(0, "All")])
+
+    def test_start_tool_checks_adb_access_once(self):
+        """Starting through the service does not query the backend twice."""
+        backend = FakeBackend()
+        service = self._make_service(backend)
+        with (
+            patch.object(service._controller, "launch_due_instances"),
+            patch("wosutil.tool.tool_instances_controller.get_remember_schedule", return_value=False),
+        ):
+            result = service.start_tool()
+            service.stop_tool()
+        self.assertTrue(result.ok)
+        self.assertEqual(backend.adb_checks, 1)
 
     def test_emulator_change_is_refused_while_running(self):
         """Swapping the backend during a run would break the old workers."""

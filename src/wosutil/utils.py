@@ -17,11 +17,11 @@ import threading
 import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import psutil
 
-from wosutil.config import LOG_FILE
+from wosutil.config import LOG_DIR, LOG_FILE
 from wosutil.stop import ToolStopped
 
 # Callables invoked as ``observer(message, level)`` for every log line. Views
@@ -90,7 +90,7 @@ class RecoverableRotatingFileHandler(RotatingFileHandler):
                 self.stream = self._open()
             if self.shouldRollover(record):
                 self.doRollover()
-            logging.FileHandler.emit(self, record)
+            super().emit(record)
         except Exception:
             self.handleError(record)
             self._repair_stream()
@@ -123,9 +123,10 @@ def setup_logging(log_to_file: bool = True) -> None:
         return
 
     root_logger = logging.getLogger()
-    # Handlers are DEBUG-level: debug messages are gated in log_message based
-    # on the debug mode, so normal sessions never emit them.
-    root_logger.setLevel(logging.DEBUG)
+    # Application records are gated in log_message by debug mode; third-party
+    # loggers stay at INFO so their debug noise never reaches the file.
+    root_logger.setLevel(logging.INFO)
+    logging.getLogger("wosutil").setLevel(logging.DEBUG)
     # Pillow logs every PNG chunk at DEBUG; keep it out of the application log.
     logging.getLogger("PIL").setLevel(logging.WARNING)
 
@@ -137,8 +138,6 @@ def setup_logging(log_to_file: bool = True) -> None:
         root_logger.addHandler(console_handler)
 
     if log_to_file:
-        from wosutil.config import LOG_DIR, LOG_FILE
-
         ensure_directory_exists(LOG_DIR)
         # Rotating file: 5 MB x 3 backups; every record is flushed by
         # StreamHandler so the file can be tailed live.
@@ -207,12 +206,11 @@ def load_json_file(file_path: str, default_value: Any = None) -> Any:
         Any: Loaded data or default value.
     """
     try:
-        if not os.path.exists(file_path):
-            return default_value
-
         with open(file_path, encoding="utf-8") as f:
             return json.load(f)
-    except Exception as e:
+    except FileNotFoundError:
+        return default_value
+    except (OSError, ValueError) as e:
         logging.error(f"Failed to load JSON file {file_path}: {e}")
         return default_value
 
@@ -230,13 +228,11 @@ def save_json_file(file_path: str, data: Any, indent: int = 2) -> bool:
     """
     temporary_path = None
     try:
-        # Ensure directory exists
-        directory = os.path.dirname(file_path)
-        if directory and not ensure_directory_exists(directory):
-            return False
-
         target_path = os.path.abspath(file_path)
         target_directory = os.path.dirname(target_path)
+        if not ensure_directory_exists(target_directory):
+            return False
+
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
@@ -310,19 +306,17 @@ def retry_operation(
     for attempt in range(max_attempts):
         try:
             result = operation()
-            if result is not False or not retry_on_false or attempt == max_attempts - 1:
-                return result
         except ToolStopped:
             raise
         except exceptions as e:
             last_exception = e
-            if attempt < max_attempts - 1:
-                time.sleep(delay * (2**attempt))  # Exponential backoff
         else:
-            if attempt < max_attempts - 1:
-                time.sleep(delay * (2**attempt))
+            if result is not False or not retry_on_false or attempt == max_attempts - 1:
+                return result
+        if attempt < max_attempts - 1:
+            time.sleep(delay * (2**attempt))  # Exponential backoff
 
-    if last_exception:
+    if last_exception is not None:
         raise last_exception
     return False
 
@@ -379,8 +373,6 @@ def _terminate_process_tree(process):
         else:
             process.kill()
     except Exception:
-        import contextlib
-
         with contextlib.suppress(Exception):
             process.kill()
 
@@ -537,18 +529,12 @@ def log_message(message, level="info"):
 
     # Log to console / file (handlers are configured by the entry points).
     logger = logging.getLogger("wosutil")
-    if level == "info":
-        logger.info(message)
-    elif level == "warning":
-        logger.warning(message)
-    elif level == "error":
-        logger.error(message)
-    elif level == "success":
-        logger.info(f"SUCCESS: {message}")
-    elif level == "debug":
-        logger.debug(message)
+    if level == "success":
+        logger.info("SUCCESS: %s", message)
     elif level == "adb":
-        logger.info(f"ADB: {message}")
+        logger.info("ADB: %s", message)
+    elif level in ("info", "warning", "error", "debug"):
+        getattr(logger, level)(message)
     else:
         logger.info(message)
 
@@ -572,7 +558,7 @@ def _notify_log_observers(message, level):
             logging.getLogger("wosutil").exception("Log observer failed")
 
 
-def get_template_path(template_name: str) -> Optional[str]:
+def get_template_path(template_name: str) -> str | None:
     """Get template path from the TEMPLATE_PATHS dictionary.
 
     Args:
@@ -583,14 +569,13 @@ def get_template_path(template_name: str) -> Optional[str]:
     """
     from wosutil.config import TEMPLATE_PATHS
 
-    if template_name in TEMPLATE_PATHS:
-        return TEMPLATE_PATHS[template_name]
-    else:
+    template_path = TEMPLATE_PATHS.get(template_name)
+    if template_path is None:
         log_message(f"Template '{template_name}' not found in TEMPLATE_PATHS", level="error")
-        return None
+    return template_path
 
 
-def get_coordinates(coordinate_name: str) -> Optional[tuple]:
+def get_coordinates(coordinate_name: str) -> tuple | None:
     """Get coordinates from the COORDINATES dictionary.
 
     Args:
@@ -601,14 +586,13 @@ def get_coordinates(coordinate_name: str) -> Optional[tuple]:
     """
     from wosutil.config import COORDINATES
 
-    if coordinate_name in COORDINATES:
-        return COORDINATES[coordinate_name]
-    else:
+    coordinates = COORDINATES.get(coordinate_name)
+    if coordinates is None:
         log_message(f"Coordinate '{coordinate_name}' not found in COORDINATES", level="error")
-        return None
+    return coordinates
 
 
-def get_roi(roi_name: str) -> Optional[tuple]:
+def get_roi(roi_name: str) -> tuple | None:
     """Get ROI (Region of Interest) from the ROI dictionary.
 
     Args:
@@ -619,8 +603,7 @@ def get_roi(roi_name: str) -> Optional[tuple]:
     """
     from wosutil.config import ROI
 
-    if roi_name in ROI:
-        return ROI[roi_name]
-    else:
+    roi = ROI.get(roi_name)
+    if roi is None:
         log_message(f"ROI '{roi_name}' not found in ROI", level="error")
-        return None
+    return roi

@@ -5,7 +5,6 @@ headless service. Both the desktop shell and any future front-end start here.
 """
 
 from dataclasses import dataclass
-from typing import Optional
 
 from wosutil.app.events import EventBus
 from wosutil.app.log_buffer import LogBuffer
@@ -66,7 +65,7 @@ def build_app_context(log_message=None) -> AppContext:
     preferences = load_preferences()
     emulator_paths = get_emulator_paths(preferences)
     installed_emulators = detect_installed_emulators(emulator_paths)
-    emulator: Optional[str] = get_emulator(preferences)
+    emulator: str | None = get_emulator(preferences)
     needs_emulator_choice = emulator is None
     if emulator is not None and emulator not in platform_emulator_codes():
         fallback = installed_emulators[0] if installed_emulators else default_emulator_code()
@@ -89,11 +88,12 @@ def build_app_context(log_message=None) -> AppContext:
         bus=bus,
         log_buffer=log_buffer,
         log_message=log,
+        installed_emulators=installed_emulators,
     )
     return AppContext(
         service=service,
         log_buffer=log_buffer,
-        requirements_reminder_pending=not get_requirements_reminder_seen(),
+        requirements_reminder_pending=not get_requirements_reminder_seen(preferences),
         needs_emulator_choice=needs_emulator_choice,
         installed_emulators=installed_emulators,
     )
