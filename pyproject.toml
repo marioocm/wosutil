@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wosutil"
-version = "1.5.5"
+version = "1.5.6"
 description = "Python automation tool for Whiteout Survival using Android emulators (MuMu, BlueStacks, LDPlayer on Windows; Waydroid on Linux)"
 readme = "README.md"
 license = "MIT"
@@ -13,7 +13,6 @@ dependencies = [
     "opencv-python-headless>=4.8.0",
     "numpy>=1.24.0",
     "Pillow>=10.0.0",
-    "typing-extensions>=4.0.0",
     "psutil>=5.9.0",
     "pyperclip>=1.8.0",
     "pywebview>=6.2.1,<7.0",
@@ -48,12 +47,11 @@ python_files = ["test_*.py"]
 line-length = 200
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "D"]
-ignore = ["UP006", "UP035", "UP045"]
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.11"
 ignore_missing_imports = true
 warn_unused_configs = true
 disable_error_code = "assignment"

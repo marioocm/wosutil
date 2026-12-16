@@ -7,12 +7,10 @@ the emulator limit is never exceeded and no manual queue maintenance is
 needed.
 """
 
-import gc
 import threading
 import time
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Optional
 
 from wosutil.config import WHITEOUT_PACKAGE
 from wosutil.emulator.emulator_manager import (
@@ -63,7 +61,7 @@ class InstanceState:
 
     profile_name: str
     tasks: list = field(default_factory=list)
-    current_task_name: Optional[str] = None
+    current_task_name: str | None = None
     opening: bool = False
 
 
@@ -72,7 +70,7 @@ class InstanceRuntime:
     """Everything the controller needs to track for one selected instance."""
 
     state: InstanceState
-    thread: Optional[threading.Thread] = None
+    thread: threading.Thread | None = None
     launch_attempts: int = 0
     retry_blocked_until: float = 0.0
     aborted: bool = False
@@ -205,13 +203,15 @@ class MultiInstanceToolController:
 
     # --- Tool lifecycle ---
 
-    def start_tool(self, selection):
+    def start_tool(self, selection, adb_checked=False):
         """Start the automation tool.
 
         Args:
             selection: Iterable of ``(instance_index, profile_name)`` pairs the
                 caller wants to run. The GUI builds it from its checkboxes; a
                 CLI can pass plain data.
+            adb_checked: True when the caller already ran
+                ``backend.check_adb_access()`` so it is not queried twice.
 
         Returns:
             bool: True if the tool started, False if it was rejected (already
@@ -230,14 +230,15 @@ class MultiInstanceToolController:
 
         self.tool_should_stop.clear()
 
-        adb_warnings = self.backend.check_adb_access()
-        if adb_warnings:
-            for warning in adb_warnings:
-                self.log_message(warning, level="error")
-            self.log_message("Tool start aborted: ADB access to the emulator is blocked. Fix the error above and press Start again.", level="error")
-            with self._state_lock:
-                self.tool_running = False
-            return False
+        if not adb_checked:
+            adb_warnings = self.backend.check_adb_access()
+            if adb_warnings:
+                for warning in adb_warnings:
+                    self.log_message(warning, level="error")
+                self.log_message("Tool start aborted: ADB access to the emulator is blocked. Fix the error above and press Start again.", level="error")
+                with self._state_lock:
+                    self.tool_running = False
+                return False
 
         # The schedule memory keeps pending tasks between sessions; without it
         # every task starts due right away.
@@ -273,8 +274,6 @@ class MultiInstanceToolController:
         with self._state_lock:
             live = {idx: runtime for idx, runtime in self.instances.items() if runtime.thread is not None and runtime.thread.is_alive()}
             self.instances = live
-
-        gc.collect()
 
         if live:
             self.log_message(f"Tool stop requested, but {len(live)} worker thread(s) are still finishing.", level="warning")
@@ -363,10 +362,11 @@ class MultiInstanceToolController:
                 self.log_message(f"Error in instance {index}: {e}", "error")
                 self._record_launch_failure(index)
             finally:
-                runtime = self.instances.get(index)
-                if runtime is not None:
-                    runtime.state.opening = False
-                    runtime.state.current_task_name = None
+                with self._state_lock:
+                    runtime = self.instances.get(index)
+                    if runtime is not None:
+                        runtime.state.opening = False
+                        runtime.state.current_task_name = None
                 # Close the emulator before releasing the slot: the scheduler
                 # must never start a new worker on the same instance while the
                 # previous one is still shutting it down. A stop request is
@@ -377,7 +377,8 @@ class MultiInstanceToolController:
 
     def _instance_worker(self, index):
         """Open the instance, prepare the game and run its task loop."""
-        runtime = self.instances.get(index)
+        with self._state_lock:
+            runtime = self.instances.get(index)
         if runtime is None:
             return
         state = runtime.state
@@ -424,9 +425,10 @@ class MultiInstanceToolController:
             self._record_launch_failure(index)
             return False
 
-        runtime = self.instances.get(index)
-        if runtime is not None:
-            runtime.launch_attempts = 0
+        with self._state_lock:
+            runtime = self.instances.get(index)
+            if runtime is not None:
+                runtime.launch_attempts = 0
         state.opening = False
 
         if self.tool_should_stop.is_set():

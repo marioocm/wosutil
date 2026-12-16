@@ -3,8 +3,8 @@
 import ctypes
 import sys
 import time
+from collections.abc import Callable
 from ctypes import wintypes
-from typing import Callable, Optional
 
 APP_WINDOW_TITLE = "WoS Util"
 
@@ -23,7 +23,7 @@ def _kernel32():
     return ctypes.__dict__["windll"].kernel32
 
 
-def find_app_window(title: str = APP_WINDOW_TITLE) -> Optional[int]:
+def find_app_window(title: str = APP_WINDOW_TITLE) -> int | None:
     """Return the handle of the first visible top-level window with ``title``.
 
     Args:
@@ -95,8 +95,8 @@ def focus_window(hwnd: int) -> None:
 def watch_app_window(
     title: str,
     on_closed: Callable[[], None],
-    find_window: Optional[Callable[[str], Optional[int]]] = None,
-    focus: Optional[Callable[[int], None]] = None,
+    find_window: Callable[[str], int | None] | None = None,
+    focus: Callable[[int], None] | None = None,
     poll_seconds: float = 1.0,
 ) -> None:
     """Focus the app window when it appears and report when it disappears.

@@ -8,7 +8,6 @@ signature.
 """
 
 import threading
-from typing import Optional
 
 
 class ToolStopped(Exception):
@@ -34,7 +33,7 @@ class StopSignal:
         """Returns True if a stop has been requested."""
         return self._event.is_set()
 
-    def wait(self, timeout: Optional[float] = None) -> bool:
+    def wait(self, timeout: float | None = None) -> bool:
         """Wait until a stop is requested or the timeout elapses.
 
         Returns True if a stop was requested while waiting.

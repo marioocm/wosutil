@@ -539,7 +539,7 @@ def ensure_screen_with_navigation(instance_index, is_on_screen_fn, navigate_fn, 
         log_message(f"Not on the screen, navigating (Attempt {attempt}/{max_attempts}).", level="info")
         navigate_fn(instance_index)
         time.sleep(retry_delay)
-    return False
+    return is_on_screen_fn(instance_index)
 
 
 def ensure_city_screen(instance_index):
@@ -843,6 +843,16 @@ def _locate_template_center(template_name, screenshot_path, roi, gray, threshold
     return center[0], center[1]
 
 
+def _resolve_roi(roi, action):
+    """Resolve an ROI name to its tuple, logging when it is unknown."""
+    if not isinstance(roi, str):
+        return roi
+    resolved = get_roi(roi)
+    if resolved is None:
+        log_message(f"ROI '{roi}' not found in ROI, cannot {action}.", level="error")
+    return resolved
+
+
 def click_first_found_template(instance_index, templates, roi=None, delay=CLICK_DELAY, screenshot_path=None):
     """Tries to find and click the first template in the list that matches.
 
@@ -869,13 +879,9 @@ def click_first_found_template(instance_index, templates, roi=None, delay=CLICK_
     Returns:
         str or None: The name of the clicked template, or None if none was found.
     """
-    if isinstance(roi, str):
-        resolved_roi = get_roi(roi)
-        if resolved_roi is None:
-            log_message(f"ROI '{roi}' not found in ROI, cannot search the templates.", level="error")
-            return None
-    else:
-        resolved_roi = roi
+    resolved_roi = _resolve_roi(roi, "search the templates")
+    if isinstance(roi, str) and resolved_roi is None:
+        return None
 
     owned_screenshot = screenshot_path is None
     if screenshot_path is None:
@@ -935,13 +941,9 @@ def click_on_template(
     Returns:
         bool: True if the template was found and clicked, False otherwise.
     """
-    if isinstance(roi, str):
-        resolved_roi = get_roi(roi)
-        if resolved_roi is None:
-            log_message(f"ROI '{roi}' not found in ROI, cannot click on '{template_name}'.", level="error")
-            return False
-    else:
-        resolved_roi = roi
+    resolved_roi = _resolve_roi(roi, f"click on '{template_name}'")
+    if isinstance(roi, str) and resolved_roi is None:
+        return False
 
     owned_screenshot = screenshot_path is None
     if screenshot_path is None:
@@ -989,13 +991,9 @@ def click_on_text(text, instance_index, roi=None, delay=CLICK_DELAY, screenshot_
     Returns:
         bool: True if the text was found and clicked, False otherwise.
     """
-    if isinstance(roi, str):
-        resolved_roi = get_roi(roi)
-        if resolved_roi is None:
-            log_message(f"ROI '{roi}' not found in ROI, cannot click on '{text}'.", level="error")
-            return False
-    else:
-        resolved_roi = roi
+    resolved_roi = _resolve_roi(roi, f"click on '{text}'")
+    if isinstance(roi, str) and resolved_roi is None:
+        return False
 
     owned_screenshot = screenshot_path is None
     if screenshot_path is None:
@@ -1005,13 +1003,14 @@ def click_on_text(text, instance_index, roi=None, delay=CLICK_DELAY, screenshot_
         return False
 
     try:
-        text_search_kwargs = {
-            "roi": resolved_roi,
-            "instance_index": instance_index,
-            "debug_label": f"click_text_{text}",
-            "last": last,
-        }
-        found, center = find_text_center_on_screen(screenshot_path, text, **text_search_kwargs)
+        found, center = find_text_center_on_screen(
+            screenshot_path,
+            text,
+            roi=resolved_roi,
+            instance_index=instance_index,
+            debug_label=f"click_text_{text}",
+            last=last,
+        )
         if not found or not center:
             return False
 

@@ -1,9 +1,8 @@
 """Preferences validation and persistence shared by every view."""
 
 from dataclasses import dataclass
-from typing import Optional
 
-from wosutil.emulator.backends import EMULATOR_BLUESTACKS, EMULATOR_LDPLAYER, EMULATOR_MUMU, EMULATOR_WAYDROID
+from wosutil.config import EMULATOR_BLUESTACKS, EMULATOR_LDPLAYER, EMULATOR_MUMU, EMULATOR_WAYDROID
 from wosutil.preferences import (
     BEAR_RALLY_CALL_MARCH_MAX,
     BEAR_RALLY_CALL_MARCH_MIN,
@@ -85,9 +84,9 @@ class PreferencesResult:
     """
 
     ok: bool
-    error: Optional[str] = None
-    emulator: Optional[str] = None
-    emulator_paths: Optional[dict] = None
+    error: str | None = None
+    emulator: str | None = None
+    emulator_paths: dict | None = None
     emulator_changed: bool = False
 
 
@@ -135,6 +134,7 @@ def apply_preferences(values: dict, task_definitions: dict, log_message) -> Pref
     preferences = load_preferences()
     previous_emulator = get_emulator(preferences)
     previous_emulator_paths = get_emulator_paths(preferences)
+    previous_priorities = {task_id: task["priority"] for task_id, task in task_definitions.items() if "priority" in task}
 
     emulator = values.get("emulator")
     if emulator not in EMULATOR_LABELS:
@@ -163,18 +163,17 @@ def apply_preferences(values: dict, task_definitions: dict, log_message) -> Pref
     emulator_paths = get_emulator_paths(preferences)
     preferences["emulator_paths"] = emulator_paths
 
-    preferences["task_priorities"] = {}
-    position = 0
     task_order = values.get("task_order")
-    if not isinstance(task_order, list):
-        task_order = []
-    for task_id in task_order:
-        task = task_definitions.get(task_id)
-        if task is None:
-            continue
-        position += 1
-        task["priority"] = position
-        preferences["task_priorities"][task_id] = position
+    if isinstance(task_order, list):
+        preferences["task_priorities"] = {}
+        position = 0
+        for task_id in task_order:
+            task = task_definitions.get(task_id)
+            if task is None:
+                continue
+            position += 1
+            task["priority"] = position
+            preferences["task_priorities"][task_id] = position
 
     kill_beast_default = get_kill_beast_march(preferences)
     if values.get("kill_beast_march_set", "kill_beast_march" in preferences):
@@ -215,6 +214,8 @@ def apply_preferences(values: dict, task_definitions: dict, log_message) -> Pref
     preferences["start_minimized"] = bool(values.get("start_minimized", get_start_minimized(preferences)))
 
     if not save_preferences(preferences):
+        for task_id, priority in previous_priorities.items():
+            task_definitions[task_id]["priority"] = priority
         log_message("Error saving preferences.", "error")
         return PreferencesResult(False, "Error saving preferences.")
 

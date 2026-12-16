@@ -4,7 +4,7 @@ import contextlib
 import os
 import sys
 import threading
-from typing import Callable
+from collections.abc import Callable
 
 from wosutil.ui.bundle import cache_dir
 from wosutil.utils import log_message

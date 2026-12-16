@@ -20,6 +20,7 @@ from wosutil.preferences import (
     MYSTERY_SHOP_LEVELS,
     get_bear_rally_call_march,
     get_bear_trap_marches,
+    get_debug_mode,
     get_emulator,
     get_emulator_paths,
     get_gather_resource,
@@ -217,6 +218,15 @@ class TestPreferences(unittest.TestCase):
         with open(self.prefs_file, encoding="utf-8") as f:
             raw = json.load(f)
         self.assertEqual(raw, preferences)
+
+    def test_debug_mode_cache_tracks_preference_changes(self):
+        """The cached debug flag is refreshed when preferences are saved."""
+        with patch("wosutil.preferences.PREFERENCES_FILE", self.prefs_file), patch.dict(os.environ, {"WOSUTIL_DEBUG": ""}):
+            self.assertFalse(get_debug_mode())
+            self.assertTrue(save_preferences({"debug_mode": True}))
+            self.assertTrue(get_debug_mode())
+            self.assertTrue(save_preferences({"debug_mode": False}))
+            self.assertFalse(get_debug_mode())
 
     def test_requirements_reminder_seen(self):
         """The reminder flag is honored when set."""

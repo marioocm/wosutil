@@ -7,7 +7,6 @@ import shutil
 import tempfile
 import urllib.request
 from pathlib import Path
-from typing import Optional
 from urllib.parse import quote
 
 from wosutil.ui.bundle import is_safe_relative_path, sha256_bytes
@@ -95,12 +94,16 @@ def install_from_manifest(manifest_url: str, expected_sha256: str, out: Path) ->
     files = manifest_files(manifest)
     base_url = manifest_url.rsplit("/", 1)[0] + "/"
     contents = {}
+    hashes = {}
     for name, digest in files.items():
         data = fetch_bytes(base_url + quote(name))
-        if not hmac.compare_digest(sha256_bytes(data), digest):
+        actual = sha256_bytes(data)
+        if not hmac.compare_digest(actual, digest):
             raise InstallError(f"Hash mismatch for {name}.")
         contents[name] = data
+        hashes[name] = actual
     contents["manifest.json"] = raw_manifest
+    hashes["manifest.json"] = actual_sha256
 
     marker = {
         "source": "remote",
@@ -108,7 +111,7 @@ def install_from_manifest(manifest_url: str, expected_sha256: str, out: Path) ->
         "manifestSha256": expected_sha256.lower(),
         "apiVersion": API_VERSION,
         "uiVersion": str(manifest.get("uiVersion") or "dev"),
-        "files": {name: sha256_bytes(data) for name, data in contents.items()},
+        "files": hashes,
     }
     _install(contents, out, marker)
     return marker
@@ -183,9 +186,9 @@ def verify_installed(out: Path) -> dict:
         raise InstallError(f"Invalid {MARKER_NAME}: missing files map.")
 
     for name, digest in files.items():
-        path = Path(out) / name
         if not isinstance(name, str) or not is_safe_relative_path(name):
             raise InstallError(f"Unsafe installed path: {name!r}.")
+        path = Path(out) / name
         if not path.is_file():
             raise InstallError(f"Missing installed file: {name}.")
         if sha256_bytes(path.read_bytes()) != digest:
@@ -193,7 +196,7 @@ def verify_installed(out: Path) -> dict:
     return marker
 
 
-def installed_manifest_sha256(out: Path) -> Optional[str]:
+def installed_manifest_sha256(out: Path) -> str | None:
     """Return the manifest hash recorded by a previous remote installation."""
     marker_path = Path(out) / MARKER_NAME
     try:
@@ -206,13 +209,14 @@ def installed_manifest_sha256(out: Path) -> Optional[str]:
 
 def _install(contents: dict[str, bytes], out: Path, marker: dict) -> None:
     """Write a validated file map to ``out``, replacing the previous bundle."""
+    for name in contents:
+        if not is_safe_relative_path(name):
+            raise InstallError(f"Unsafe bundle path: {name!r}.")
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     temp_dir = Path(tempfile.mkdtemp(prefix="wosutil-ui-", dir=str(out.parent)))
     try:
         for name, data in contents.items():
-            if not is_safe_relative_path(name):
-                raise InstallError(f"Unsafe bundle path: {name!r}.")
             target = temp_dir / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)

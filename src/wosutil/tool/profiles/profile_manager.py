@@ -63,9 +63,8 @@ class ProfileManager:
         Returns:
             bool: True if saved successfully.
         """
-        if save_json_file(PROFILES_FILE, self.profiles):
-            self.log("Profiles saved successfully.", "info")
-            return True
-        else:
+        if not save_json_file(PROFILES_FILE, self.profiles):
             self.log("Error saving profiles.", "error")
             return False
+        self.log("Profiles saved successfully.", "info")
+        return True

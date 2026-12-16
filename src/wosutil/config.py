@@ -65,6 +65,12 @@ def _templates_write_dir() -> str:
     return _templates_dir()
 
 
+# --- Emulator identifiers ---
+EMULATOR_MUMU = "mumu"
+EMULATOR_BLUESTACKS = "bluestacks"
+EMULATOR_LDPLAYER = "ldplayer"
+EMULATOR_WAYDROID = "waydroid"
+
 # --- Paths Configuration ---
 MUMU_BASE_PATH = os.path.join("C:", os.sep, "Program Files", "Netease", "MuMuPlayer", "nx_main")
 MUMU_ADB_PATH = os.path.join(MUMU_BASE_PATH, "adb.exe")
@@ -216,7 +222,6 @@ TEMPLATE_PATHS = {
     "task_list_close_popup": os.path.join(TEMPLATES_DIR, "world", "task_list_close_popup.png"),
     # March
     "no_troops_left": os.path.join(TEMPLATES_DIR, "world", "march", "no_troops_left.png"),
-    "send_march_screen": os.path.join(TEMPLATES_DIR, "world", "march", "send_march_screen.png"),
     "gather_tile_increase_level": os.path.join(TEMPLATES_DIR, "world", "gather", "gather_tile_increase_level.png"),
     "worldmap_search_meat": os.path.join(TEMPLATES_DIR, "world", "gather", "worldmap_search_meat.png"),
     "worldmap_search_wood": os.path.join(TEMPLATES_DIR, "world", "gather", "worldmap_search_wood.png"),
@@ -224,7 +229,6 @@ TEMPLATE_PATHS = {
     "worldmap_search_iron": os.path.join(TEMPLATES_DIR, "world", "gather", "worldmap_search_iron.png"),
     "remove_hero": os.path.join(TEMPLATES_DIR, "world", "march", "remove_hero.png"),
     "recall_march": os.path.join(TEMPLATES_DIR, "world", "march", "recall_march.png"),
-    "worldmap_rallies": os.path.join(TEMPLATES_DIR, "world", "march", "worldmap_rallies.png"),
     "join_rally": os.path.join(TEMPLATES_DIR, "world", "march", "join_rally.png"),
     "bear_trap_icon": os.path.join(TEMPLATES_DIR, "world", "bear_trap_icon.png"),
     "bear_trap_rally": os.path.join(TEMPLATES_DIR, "world", "bear_trap_rally.png"),
@@ -283,7 +287,6 @@ ROI = {
     "storehouse_claim_stamina": (491, 343, 177, 74),
     "storehouse_claim_stamina_timer": (502, 366, 156, 63),
     "walking_march_time": (501, 1138, 118, 29),
-    "send_march_screen": (0, 0, 236, 91),
     "tundra_trek_supplies_timer": (520, 587, 112, 33),
     "tundra_trek_idle": (526, 1126, 194, 154),
     "pet_adventure_screen": (0, 0, 595, 80),
@@ -304,9 +307,7 @@ ROI = {
     "task_list_close_popup": (360, 0, 360, 60),
     "task_list": (0, 396, 720, 883),
     "worldmap_search": (0, 843, 718, 435),
-    "worldmap": (0, 95, 718, 1008),
     "worldmap_marching": (0, 175, 280, 492),
-    "worldmap_rallies": (595, 128, 123, 675),
     "rally_tab": (393, 173, 323, 817),
     "gathering_tile_info": (117, 200, 488, 563),
 }

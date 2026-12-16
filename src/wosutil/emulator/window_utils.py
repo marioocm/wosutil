@@ -41,7 +41,6 @@ def _load_win32():
         return True
     if os.name != "nt":
         return False
-    import ctypes
     from ctypes import wintypes
 
     try:
@@ -87,8 +86,6 @@ def _emit(log, message):
 
 def _is_cloaked(hwnd):
     """Return True when the window is cloaked (hidden on another virtual desktop)."""
-    import ctypes
-
     cloaked = ctypes.c_int()
     try:
         result = _dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
@@ -219,10 +216,7 @@ def minimize_process_windows(process_names, log=None):
     wanted = {name.strip().casefold() for name in process_names if name and name.strip()}
     if not wanted:
         return 0
-    matching = []
-    for hwnd in _iter_top_level_windows():
-        if _window_is_visible(hwnd) and _window_process_matches(hwnd, wanted):
-            matching.append(hwnd)
+    matching = [hwnd for hwnd in _iter_top_level_windows() if _window_is_visible(hwnd) and _window_process_matches(hwnd, wanted)]
     return minimize_hwnds(matching, log=log)
 
 
@@ -247,8 +241,5 @@ def minimize_windows_by_title(titles, log=None):
     wanted = {title.strip() for title in titles if title and title.strip()}
     if not wanted:
         return 0
-    matching = []
-    for hwnd in _iter_top_level_windows():
-        if _window_is_visible(hwnd) and _window_title(hwnd) in wanted:
-            matching.append(hwnd)
+    matching = [hwnd for hwnd in _iter_top_level_windows() if _window_is_visible(hwnd) and _window_title(hwnd) in wanted]
     return minimize_hwnds(matching, log=log)

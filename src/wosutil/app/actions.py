@@ -1,7 +1,6 @@
 """Result type returned by application commands."""
 
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass
@@ -14,4 +13,4 @@ class ActionResult:
     """
 
     ok: bool
-    error: Optional[str] = None
+    error: str | None = None

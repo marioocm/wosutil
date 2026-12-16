@@ -4,7 +4,6 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Optional
 
 from wosutil.app.events import EventBus
 from wosutil.utils import get_current_instance
@@ -18,7 +17,7 @@ class LogEntry:
     time: float
     level: str
     message: str
-    instance: Optional[int] = None
+    instance: int | None = None
 
     def as_dict(self) -> dict:
         """Return a JSON-serializable representation."""
@@ -38,7 +37,7 @@ class LogBuffer:
     view receives the same lines regardless of which thread emitted them.
     """
 
-    def __init__(self, bus: Optional[EventBus] = None, capacity: int = 2000):
+    def __init__(self, bus: EventBus | None = None, capacity: int = 2000):
         """Create the buffer.
 
         Args:

@@ -8,7 +8,6 @@ they read snapshots and forward commands.
 import queue
 import threading
 import time
-from typing import Optional
 
 from wosutil.app import preferences as preferences_module
 from wosutil.app.actions import ActionResult
@@ -22,6 +21,7 @@ from wosutil.emulator.backends import create_backend, detect_installed_emulators
 from wosutil.emulator.instance_cache import load_instance_cache, save_instance_cache
 from wosutil.preferences import get_emulator_paths, mark_requirements_reminder_seen, save_emulator
 from wosutil.tool.tool_instances_controller import DEFAULT_MAX_INSTANCES, MultiInstanceToolController
+from wosutil.tool.utc_time import clear_cached_utc_times
 from wosutil.utils import add_log_observer, remove_log_observer, safe_int
 from wosutil.utils import log_message as default_log_message
 
@@ -37,9 +37,10 @@ class WosUtilService:
         task_definitions: dict,
         backend,
         emulator: str,
-        bus: Optional[EventBus] = None,
-        log_buffer: Optional[LogBuffer] = None,
+        bus: EventBus | None = None,
+        log_buffer: LogBuffer | None = None,
         log_message=None,
+        installed_emulators: list | None = None,
     ):
         """Wire the service around an already built backend.
 
@@ -53,6 +54,8 @@ class WosUtilService:
             log_buffer: Log history shared with the views. A new one is created
                 when omitted.
             log_message: Logging function. Defaults to ``wosutil.utils``.
+            installed_emulators: Already detected emulator codes. Detected
+                here when omitted.
         """
         self._log = log_message or default_log_message
         self._bus = bus or EventBus()
@@ -68,7 +71,9 @@ class WosUtilService:
         self._selection = load_instance_selection()
         self._max_instances = max(1, safe_int(self._selection.get("max_emulators"), DEFAULT_MAX_INSTANCES))
         self._instances = load_instance_cache()
-        self._installed_emulators = detect_installed_emulators(get_emulator_paths())
+        if installed_emulators is None:
+            installed_emulators = detect_installed_emulators(get_emulator_paths())
+        self._installed_emulators = list(installed_emulators)
 
         self._dialog_queue: queue.Queue[tuple[str, str]] = queue.Queue()
         self._controller = MultiInstanceToolController(
@@ -81,7 +86,7 @@ class WosUtilService:
         self._controller.set_max_instances(self._max_instances)
 
         self._scheduler_stop = threading.Event()
-        self._scheduler_thread: Optional[threading.Thread] = None
+        self._scheduler_thread: threading.Thread | None = None
 
     # --- Views ---
 
@@ -126,6 +131,7 @@ class WosUtilService:
             profile = entry.get("profile") or first_profile
             if profile not in profiles:
                 profile = first_profile
+            active = self._controller.is_active(index)
             status_text = ""
             tooltip = ""
             if running and checked:
@@ -133,7 +139,7 @@ class WosUtilService:
                 status_text = format_instance_status(
                     state,
                     now=now,
-                    active=self._controller.is_active(index),
+                    active=active,
                     aborted=self._controller.is_aborted(index),
                     queue_position=self._controller.pending_position(index),
                     retry_seconds=self._controller.retry_seconds_remaining(index, now),
@@ -147,7 +153,7 @@ class WosUtilService:
                     "profile": profile,
                     "status": status_text,
                     "tooltip": tooltip,
-                    "active": self._controller.is_active(index),
+                    "active": active,
                 }
             )
 
@@ -301,13 +307,14 @@ class WosUtilService:
         """Start the tool on the selected instances."""
         with self._lock:
             backend = self._backend
-        warnings = backend.check_adb_access()
-        if warnings:
-            for warning in warnings:
-                self._log(warning, "error")
-            self._log("Tool not started: ADB access to the emulator is blocked. Enable ADB and press Start again.", "error")
-            return ActionResult(False, "\n\n".join(warnings))
-        started = self._controller.start_tool(self.selected_instances())
+        if not self._controller.tool_running:
+            warnings = backend.check_adb_access()
+            if warnings:
+                for warning in warnings:
+                    self._log(warning, "error")
+                self._log("Tool not started: ADB access to the emulator is blocked. Enable ADB and press Start again.", "error")
+                return ActionResult(False, "\n\n".join(warnings))
+        started = self._controller.start_tool(self.selected_instances(), adb_checked=True)
         self.publish_state()
         return ActionResult(started)
 
@@ -317,12 +324,13 @@ class WosUtilService:
         self.publish_state()
         return ActionResult(True)
 
-    def set_emulator(self, emulator: str, emulator_paths: Optional[dict] = None) -> ActionResult:
+    def set_emulator(self, emulator: str, emulator_paths: dict | None = None, persist: bool = True) -> ActionResult:
         """Replace the active backend without restarting the application.
 
         Args:
             emulator: Emulator code to activate.
             emulator_paths: Configured paths. Defaults to the persisted ones.
+            persist: Persist the emulator code in preferences.
 
         Returns:
             ActionResult: False when a run is in progress.
@@ -332,18 +340,21 @@ class WosUtilService:
             return ActionResult(False, "The emulator cannot be changed while the tool is running.")
 
         if emulator == self._emulator and emulator_paths is None:
-            save_emulator(emulator)
+            if persist:
+                save_emulator(emulator)
             return ActionResult(True)
 
         label = preferences_module.EMULATOR_LABELS.get(emulator, emulator)
         self._log(f"Switching emulator to {label}...", "info")
-        save_emulator(emulator)
+        if persist:
+            save_emulator(emulator)
         paths = emulator_paths or get_emulator_paths()
         backend = create_backend(emulator, self._log, emulator_paths=paths)
         with self._lock:
             self._backend = backend
             self._emulator = emulator
         self._controller.set_backend(backend)
+        clear_cached_utc_times()
         self.refresh_instances(force=True)
         return ActionResult(True)
 
@@ -354,7 +365,7 @@ class WosUtilService:
         with self._lock:
             result = preferences_module.apply_preferences(values, self._task_definitions, self._log)
         if result.ok and result.emulator_changed and result.emulator:
-            self.set_emulator(result.emulator, result.emulator_paths)
+            self.set_emulator(result.emulator, result.emulator_paths, persist=False)
         self.publish_state()
         return ActionResult(result.ok, result.error)
 

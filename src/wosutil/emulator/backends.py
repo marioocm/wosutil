@@ -30,6 +30,10 @@ from wosutil.config import (
     BLUESTACKS_BASE_PATH,
     BLUESTACKS_CONF,
     BLUESTACKS_HD_PLAYER_PATH,
+    EMULATOR_BLUESTACKS,
+    EMULATOR_LDPLAYER,
+    EMULATOR_MUMU,
+    EMULATOR_WAYDROID,
     LDPLAYER_ADB_PATH,
     LDPLAYER_ADB_PORT,
     LDPLAYER_ADB_PORT_STEP,
@@ -58,6 +62,8 @@ from wosutil.config import (
     WAYDROID_WINDOW_WIDTH,
 )
 from wosutil.emulator.window_utils import minimize_process_windows, minimize_windows_by_title
+from wosutil.preferences import get_start_minimized
+from wosutil.stop import stop_signal
 from wosutil.utils import (
     _detached_creation_flags,
     _has_process_option,
@@ -71,12 +77,6 @@ from wosutil.utils import (
 )
 
 logger = logging.getLogger(__name__)
-
-# Backend identifiers used in preferences and the GUI.
-EMULATOR_MUMU = "mumu"
-EMULATOR_BLUESTACKS = "bluestacks"
-EMULATOR_LDPLAYER = "ldplayer"
-EMULATOR_WAYDROID = "waydroid"
 
 # Seconds between window-position saves while an instance is open, so a manual
 # close (titlebar X / Alt+F4) still remembers the last position.
@@ -115,13 +115,7 @@ LDPLAYER_WINDOW_PROCESS_NAMES = ("dnplayer",)
 
 
 def start_minimized_enabled():
-    """Return whether emulator windows must be minimized on start/stop.
-
-    Lazily imports the preference to avoid a circular import (preferences
-    imports the backend identifiers from this module).
-    """
-    from wosutil.preferences import get_start_minimized
-
+    """Return whether emulator windows must be minimized on start/stop."""
     return get_start_minimized()
 
 
@@ -534,6 +528,7 @@ class EmulatorBackend(ABC):
                     time.sleep(POLL_SECONDS)
                 self.log(f"Instance {name} started.", "success")
                 return True
+            stop_signal.check()
             self._minimize_windows(minimize, name)
             time.sleep(POLL_SECONDS)
         self.log(f"Could not confirm instance {name} started.", "error")
@@ -714,11 +709,8 @@ class MuMuBackend(EmulatorBackend):
         vm_name = self._vm_name(instance_index)
         matches = []
         for proc, name, cmdline in _iter_processes():
-            if (
-                _is_process_named(name, "MuMuNxDevice")
-                and _has_process_option(cmdline, "vm", vm_name)
-                or _is_process_named(name, "MuMuVMMHeadless")
-                and _has_process_option(cmdline, "comment", vm_name)
+            if (_is_process_named(name, "MuMuNxDevice") and _has_process_option(cmdline, "vm", vm_name)) or (
+                _is_process_named(name, "MuMuVMMHeadless") and _has_process_option(cmdline, "comment", vm_name)
             ):
                 matches.append(proc)
         return matches
@@ -1193,6 +1185,7 @@ class WaydroidBackend(_ConfigBackend):
         next_notice = time.time() + 15
         unauthorized_reported = False
         while time.time() < deadline:
+            stop_signal.check()
             if process is not None and process.poll() is not None:
                 self.log(f"The Waydroid session process of instance {instance_index} exited with code {process.returncode}.", "error")
                 return False
