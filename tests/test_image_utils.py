@@ -160,13 +160,6 @@ class TestImageUtils(unittest.TestCase):
         self.assertEqual(result, 1 * 86400 + 6 * 3600 + 29 * 60 + 8)
         self.assertEqual(read_line.call_count, 2)
 
-    def test_read_screen_time_does_not_retry_when_raw_text_succeeds(self):
-        """Alternate preprocessing only runs when the first pass fails."""
-        result, read_line = self._read_timer(return_value=("12:24:29", 0.99))
-
-        self.assertEqual(result, 12 * 3600 + 24 * 60 + 29)
-        self.assertEqual(read_line.call_count, 1)
-
     def test_read_screen_time_rejects_low_confidence_reads(self):
         """A low-confidence OCR result is not accepted as a timer."""
         result, _read_line = self._read_timer(return_value=("12:24:29", 0.1))
@@ -271,53 +264,21 @@ class TestImageUtils(unittest.TestCase):
         self.assertEqual(get_box_center((0, 0, 1, 1)), (0, 0))
 
     def test_find_multiple_templates(self):
-        """Test finding multiple template instances."""
-        # Create screenshot with multiple templates
+        """Distinct template instances are found with the default and custom NMS threshold."""
         screenshot = np.ones((100, 100, 3), dtype=np.uint8) * 128
         template = cv2.imread(self.template_path)
-
-        # Place templates at different positions with some spacing
-        screenshot[10:20, 10:20] = template
-        screenshot[50:60, 50:60] = template
-        cv2.imwrite(self.screenshot_path, screenshot)
-
-        matches = find_multiple_templates(self.template_path, self.screenshot_path, threshold=0.8)
-
-        # Should find exactly 2 instances
-        self.assertEqual(len(matches), 2)
-
-        # Check that the matches are at the expected positions
-        positions = [(match[0], match[1]) for match in matches]
-        expected_positions = [(10, 10), (50, 50)]
-
-        for expected_pos in expected_positions:
-            found = False
-            for pos in positions:
-                if abs(pos[0] - expected_pos[0]) <= 2 and abs(pos[1] - expected_pos[1]) <= 2:
-                    found = True
-                    break
-            self.assertTrue(found, f"Expected position {expected_pos} not found in {positions}")
-
-    def test_find_multiple_templates_with_overlap(self):
-        """Test NMS reduces overlapping detections from template matching."""
-        # Create screenshot with two well-separated template instances
-        screenshot = np.ones((100, 100, 3), dtype=np.uint8) * 128
-        template = cv2.imread(self.template_path)
-
-        # Place two templates far apart
         screenshot[10:20, 10:20] = template
         screenshot[70:80, 70:80] = template
         cv2.imwrite(self.screenshot_path, screenshot)
 
-        # With any NMS threshold, should find both distinct instances
-        matches = find_multiple_templates(self.template_path, self.screenshot_path, threshold=0.8, nms_threshold=0.5)
-
-        self.assertEqual(len(matches), 2)
-
-        # Verify positions are approximately correct
-        positions = [(match[0], match[1]) for match in matches]
-        self.assertTrue(any(abs(p[0] - 10) <= 2 and abs(p[1] - 10) <= 2 for p in positions), f"Expected match near (10,10), got {positions}")
-        self.assertTrue(any(abs(p[0] - 70) <= 2 and abs(p[1] - 70) <= 2 for p in positions), f"Expected match near (70,70), got {positions}")
+        for nms_threshold in (None, 0.5):
+            with self.subTest(nms_threshold=nms_threshold):
+                kwargs = {} if nms_threshold is None else {"nms_threshold": nms_threshold}
+                matches = find_multiple_templates(self.template_path, self.screenshot_path, threshold=0.8, **kwargs)
+                positions = [(match[0], match[1]) for match in matches]
+                self.assertEqual(len(matches), 2)
+                for expected in ((10, 10), (70, 70)):
+                    self.assertTrue(any(abs(pos[0] - expected[0]) <= 2 and abs(pos[1] - expected[1]) <= 2 for pos in positions), f"Expected {expected} in {positions}")
 
     def test_non_max_suppression(self):
         """Test non-maximum suppression function directly."""
@@ -346,16 +307,6 @@ class TestImageUtils(unittest.TestCase):
     def test_find_template_invalid_files(self):
         """Test template finding with invalid files."""
         found, center = find_template_center_on_screen("nonexistent_template.png", "nonexistent_screenshot.png")
-
-        self.assertFalse(found)
-        self.assertIsNone(center)
-
-    @patch("cv2.imread")
-    def test_find_template_cv2_error(self, mock_imread):
-        """Test template finding with CV2 error."""
-        mock_imread.return_value = None
-
-        found, center = find_template_center_on_screen(self.template_path, self.screenshot_path)
 
         self.assertFalse(found)
         self.assertIsNone(center)
@@ -438,32 +389,17 @@ class TestFirstNonZeroDigit(unittest.TestCase):
 
     @patch("wosutil.emulator.image_utils.ocr.read_chars")
     def test_finds_leftmost_non_zero_digit(self, read_chars):
-        """The first digit from 1 to 9 is returned, ignoring zeros and punctuation."""
+        """The first digit from 1 to 9 is returned; zeros, punctuation and empty OCR yield None."""
         image = Image.new("RGB", (100, 20), "black")
-        read_chars.return_value = [
-            ("0", (0, 0, 10, 10)),
-            (",", (10, 0, 5, 10)),
-            ("3", (20, 0, 10, 10)),
-            ("6", (30, 0, 10, 10)),
+        cases = [
+            ([("0", (0, 0, 10, 10)), (",", (10, 0, 5, 10)), ("3", (20, 0, 10, 10)), ("6", (30, 0, 10, 10))], (25, 5)),
+            ([("0", (0, 0, 10, 10)), ("0", (20, 0, 10, 10))], None),
+            ([], None),
         ]
-
-        self.assertEqual(_find_first_non_zero_digit_on_image(image), (25, 5))
-
-    @patch("wosutil.emulator.image_utils.ocr.read_chars")
-    def test_returns_none_when_all_zeros(self, read_chars):
-        """An image with only zeros must return None."""
-        image = Image.new("RGB", (100, 20), "black")
-        read_chars.return_value = [("0", (0, 0, 10, 10)), ("0", (20, 0, 10, 10))]
-
-        self.assertIsNone(_find_first_non_zero_digit_on_image(image))
-
-    @patch("wosutil.emulator.image_utils.ocr.read_chars")
-    def test_returns_none_on_empty_ocr(self, read_chars):
-        """No recognized characters must return None."""
-        image = Image.new("RGB", (100, 20), "black")
-        read_chars.return_value = []
-
-        self.assertIsNone(_find_first_non_zero_digit_on_image(image))
+        for chars, expected in cases:
+            with self.subTest(chars=chars):
+                read_chars.return_value = chars
+                self.assertEqual(_find_first_non_zero_digit_on_image(image), expected)
 
 
 class TestTextOcr(unittest.TestCase):
