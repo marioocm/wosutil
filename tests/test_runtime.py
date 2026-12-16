@@ -46,7 +46,7 @@ class TestRuntimeAndSessions(unittest.TestCase):
         self.assertIsNone(get_cached_utc_time(session_b))
 
     def test_clear_cached_times_clears_only_its_session(self):
-        """Backend switching clears one session's cache without touching another."""
+        """Clearing one session's cache does not touch another instance."""
         runtime = AutomationRuntime(MagicMock())
         first = InstanceSession(0, runtime)
         second = InstanceSession(1, runtime)
