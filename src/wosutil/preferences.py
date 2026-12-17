@@ -269,9 +269,9 @@ class PreferencesStore:
     def __init__(self, path: str | None = None):
         """Store an optional explicit path (the configured file is used when omitted)."""
         self._path = path
-        self._debug_cache_lock = threading.Lock()
-        self._debug_cache_key: tuple[str, int | None, int | None] | None = None
-        self._debug_cache_value = False
+        self._cache_lock = threading.Lock()
+        self._cache_key: tuple[str, int | None, int | None] | None = None
+        self._cache_value: Preferences | None = None
 
     @property
     def path(self) -> str:
@@ -286,33 +286,34 @@ class PreferencesStore:
         return data
 
     def save_raw(self, data: dict[str, Any]) -> bool:
-        """Persist a raw JSON object and invalidate the cached debug flag."""
+        """Persist a raw JSON object and invalidate the cached model."""
         saved = save_json_file(self.path, data)
         if saved:
-            with self._debug_cache_lock:
-                self._debug_cache_key = None
+            with self._cache_lock:
+                self._cache_key = None
+                self._cache_value = None
         return saved
 
     def load(self) -> Preferences:
-        """Load and normalize the persisted preferences into the typed model."""
-        return Preferences.from_dict(self.load_raw())
-
-    def cached_debug_mode(self) -> bool:
-        """Return the persisted debug flag, caching it until the file changes."""
+        """Load and normalize the persisted preferences, caching until the file changes."""
         path = self.path
         try:
             stat = os.stat(path)
             key: tuple[str, int | None, int | None] = (path, stat.st_mtime_ns, stat.st_size)
         except OSError:
             key = (path, None, None)
-        with self._debug_cache_lock:
-            if self._debug_cache_key == key:
-                return self._debug_cache_value
-        value = Preferences.from_dict(self.load_raw()).debug_mode
-        with self._debug_cache_lock:
-            self._debug_cache_key = key
-            self._debug_cache_value = value
+        with self._cache_lock:
+            if self._cache_key == key and self._cache_value is not None:
+                return self._cache_value
+        value = Preferences.from_dict(self.load_raw())
+        with self._cache_lock:
+            self._cache_key = key
+            self._cache_value = value
         return value
+
+    def cached_debug_mode(self) -> bool:
+        """Return the persisted debug flag, cached with the normalized model."""
+        return self.load().debug_mode
 
 
 _default_store = PreferencesStore()
@@ -396,7 +397,7 @@ def get_task_priorities(preferences: dict[str, Any] | None = None) -> dict[str, 
     Returns:
         dict: Mapping of task_id to integer priority (lower = higher priority).
     """
-    return _load_model(preferences).task_priorities
+    return dict(_load_model(preferences).task_priorities)
 
 
 def get_kill_beast_march(preferences: dict[str, Any] | None = None) -> int:
@@ -484,7 +485,7 @@ def get_emulator_paths(preferences: dict[str, Any] | None = None) -> dict[str, d
     Returns:
         dict: Mapping of emulator identifiers to their configured paths.
     """
-    return _load_model(preferences).emulator_paths
+    return {emulator: dict(paths) for emulator, paths in _load_model(preferences).emulator_paths.items()}
 
 
 def get_mystery_shop_level(preferences: dict[str, Any] | None = None) -> str:
@@ -541,7 +542,7 @@ def save_emulator(emulator: str) -> bool:
     Returns:
         bool: True if saved successfully.
     """
-    preferences = load_preferences() or {}
+    preferences = load_preferences()
     preferences["emulator"] = emulator
     return save_preferences(preferences)
 
@@ -582,6 +583,6 @@ def mark_requirements_reminder_seen() -> bool:
     Returns:
         bool: True if saved successfully.
     """
-    preferences = load_preferences() or {}
+    preferences = load_preferences()
     preferences["requirements_reminder_seen"] = True
     return save_preferences(preferences)

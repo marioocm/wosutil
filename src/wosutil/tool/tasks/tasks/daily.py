@@ -238,17 +238,15 @@ def claim_storehouse_stamina(session):
     click_on("stamina", session, delay=0.7)
 
     if not click_on_template("storehouse_claim_stamina", session, roi="storehouse_claim_stamina", delay=0.7):
-        log_message("Stamina was already claimed, reescheduling task.", level="info")
+        log_message("Stamina was already claimed, rescheduling task.", level="info")
 
-    # Search for timer in the same ROI
-    # Save the processed ROI for visual debugging (change the path as needed)
     seconds = read_screen_time(session, roi=get_roi("storehouse_claim_stamina_timer"), debug_label="storehouse_claim_stamina_timer")
     if seconds is not None:
         log_message(f"Task will be rescheduled in {seconds} seconds according to on-screen timer.", level="info")
         reschedule = seconds
     else:
         log_message("No timer detected on screen, using default value (4 hours).", level="warning")
-        return TaskResult(False)
+        return TaskResult(False, 4 * 60 * 60)
 
     press_android_back_button(session)
     return TaskResult(True, reschedule)

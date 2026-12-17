@@ -178,7 +178,7 @@ def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_m
     preferences["gather_resource"] = Preferences.select_choice(values.get("gather_resource"), GATHER_RESOURCES, current.gather_resource)
     preferences["intel_mode"] = Preferences.select_choice(values.get("intel_mode"), INTEL_MODES, current.intel_mode)
     preferences["mystery_shop_level"] = Preferences.select_choice(values.get("mystery_shop_level"), MYSTERY_SHOP_LEVELS, current.mystery_shop_level)
-    preferences["debug_mode"] = bool(values.get("debug_mode", current.effective_debug_mode()))
+    preferences["debug_mode"] = bool(values.get("debug_mode", current.debug_mode))
     preferences["remember_schedule"] = bool(values.get("remember_schedule", current.remember_schedule))
     preferences["start_minimized"] = bool(values.get("start_minimized", current.start_minimized))
 

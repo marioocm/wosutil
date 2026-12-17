@@ -201,8 +201,7 @@ class MultiInstanceToolController:
     def pending_position(self, index):
         """Return the 1-based start order of a waiting instance (None if absent)."""
         with self._state_lock:
-            pending = [(next_run, idx) for idx, next_run in self._pending_instances_locked() if next_run is not None]
-        pending.sort()
+            pending = sorted((next_run, idx) for idx, next_run in self._pending_instances_locked())
         for position, (_next_run, idx) in enumerate(pending, start=1):
             if idx == index:
                 return position
@@ -306,17 +305,7 @@ class MultiInstanceToolController:
             if free_slots <= 0:
                 return
             now = time.time()
-            due = []
-            for idx, runtime in self.instances.items():
-                if runtime.is_active or runtime.aborted:
-                    continue
-                if now < runtime.retry_blocked_until:
-                    continue
-                next_run = self._next_run_time(runtime)
-                if next_run is None or next_run - now > TASK_STARTUP_WINDOW_SECONDS:
-                    continue
-                due.append((next_run, idx))
-            due.sort()
+            due = sorted((next_run, idx) for idx, next_run in self._pending_instances_locked(now) if next_run - now <= TASK_STARTUP_WINDOW_SECONDS)
             for _next_run, idx in due[:free_slots]:
                 thread = threading.Thread(target=self._run_instance, args=(idx,), daemon=True, name=f"Instance-{idx}")
                 self.instances[idx].thread = thread
@@ -330,18 +319,20 @@ class MultiInstanceToolController:
             if runtime.thread is not None and not runtime.thread.is_alive():
                 runtime.thread = None
 
-    def _pending_instances_locked(self):
+    def _pending_instances_locked(self, now=None):
         """Yield ``(index, next_run_time)`` of instances that can be started.
 
         The caller must hold ``_state_lock``.
         """
-        now = time.time()
+        now = time.time() if now is None else now
         for idx, runtime in self.instances.items():
             if runtime.is_active or runtime.aborted:
                 continue
             if now < runtime.retry_blocked_until:
                 continue
-            yield idx, self._next_run_time(runtime)
+            next_run = self._next_run_time(runtime)
+            if next_run is not None:
+                yield idx, next_run
 
     def _next_run_time(self, runtime):
         """Return the earliest scheduled time of an instance (None without tasks).

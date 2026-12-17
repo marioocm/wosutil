@@ -50,6 +50,12 @@ class TestIsWosInstalled(unittest.TestCase):
         self.execute_adb_command.return_value = completed_process(stdout="package:com.other.app\n")
         self.assertFalse(is_wos_installed(self.session))
 
+    def test_similarly_named_package_is_not_mistaken_for_the_game(self):
+        """A package sharing the game's prefix does not count as installed."""
+        self.verify_adb_connected.return_value = True
+        self.execute_adb_command.return_value = completed_process(stdout=f"package:{WHITEOUT_PACKAGE}.beta\n")
+        self.assertFalse(is_wos_installed(self.session))
+
     def test_assumes_installed_when_adb_unreachable(self):
         """An unreachable device must not produce a false 'not installed'."""
         self.verify_adb_connected.return_value = False

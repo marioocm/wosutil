@@ -306,21 +306,21 @@ def play_bear_trap(session):
         else:
             log_message("No upcoming Bear Hunt in the schedule, retrying later.", level="warning")
         return TaskResult(True, BEAR_TRAP_SCHEDULE_RETRY_SECONDS)
-    else:
-        prep_at = hunt_start - BEAR_TRAP_PREP_SECONDS
-        if now < prep_at:
-            wait = prep_at - now
-            log_message(
-                f"Bear Hunt starts at {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(hunt_start))}, preparing in {wait:.0f} seconds.",
-                level="info",
-            )
-            return TaskResult(True, wait)
 
+    prep_at = hunt_start - BEAR_TRAP_PREP_SECONDS
+    if now < prep_at:
+        wait = prep_at - now
         log_message(
-            f"Bear Hunt window ({BEAR_TRAP_DURATION_SECONDS // 60} min) starting at {time.strftime('%H:%M:%S UTC', time.gmtime(hunt_start))}, preparing...",
+            f"Bear Hunt starts at {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(hunt_start))}, preparing in {wait:.0f} seconds.",
             level="info",
         )
-        played = _bear_trap_prepare_and_join(session, end=hunt_start + BEAR_TRAP_DURATION_SECONDS)
+        return TaskResult(True, wait)
+
+    log_message(
+        f"Bear Hunt window ({BEAR_TRAP_DURATION_SECONDS // 60} min) starting at {time.strftime('%H:%M:%S UTC', time.gmtime(hunt_start))}, preparing...",
+        level="info",
+    )
+    played = _bear_trap_prepare_and_join(session, end=hunt_start + BEAR_TRAP_DURATION_SECONDS)
 
     if not played:
         return TaskResult(False, BEAR_TRAP_SCHEDULE_RETRY_SECONDS)
@@ -489,7 +489,7 @@ def _bear_trap_prepare_and_join(session, end):
         for march in marches:
             if march["next_available"] <= now:
                 wait = join_bear_rally(session, march["number"])
-                march["next_available"] = time.time() + (wait if wait is not None else 25)
+                march["next_available"] = time.time() + (wait if wait is not None else BEAR_RALLY_RETRY_SECONDS)
                 break
         else:
             # No march is ready yet: wait until the next one is, in short

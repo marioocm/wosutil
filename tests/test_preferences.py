@@ -234,6 +234,16 @@ class TestPreferences(unittest.TestCase):
         """The reminder flag is honored when set."""
         self.assertTrue(get_requirements_reminder_seen({"requirements_reminder_seen": True}))
 
+    def test_cached_model_tracks_external_file_changes(self):
+        """Editing the preferences file refreshes the cached normalized model."""
+        with patch("wosutil.preferences.PREFERENCES_FILE", self.prefs_file), patch.dict(os.environ, {"WOSUTIL_DEBUG": ""}):
+            self.assertTrue(get_start_minimized())
+            with open(self.prefs_file, "w", encoding="utf-8") as f:
+                json.dump({"start_minimized": False}, f)
+            stat = os.stat(self.prefs_file)
+            os.utime(self.prefs_file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+            self.assertFalse(get_start_minimized())
+
     def test_requirements_reminder_mark_persists(self):
         """Marking the reminder seen persists and is reloaded."""
         with patch("wosutil.preferences.PREFERENCES_FILE", self.prefs_file):

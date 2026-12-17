@@ -93,6 +93,13 @@ class TestMumuBackend(unittest.TestCase):
         """MuMu produces no ADB access warnings."""
         self.assertEqual(backends.MuMuBackend().check_adb_access(), [])
 
+    def test_default_logger_accepts_a_level_argument(self):
+        """Backends without an injected logger still log with levels."""
+        backend = backends.MuMuBackend()
+        with self.assertLogs("wosutil", level="INFO") as logs:
+            backend.log("hello backend", "warning")
+        self.assertTrue(any("hello backend" in line for line in logs.output))
+
 
 class TestMumuDiscovery(unittest.TestCase):
     """MuMu instances are discovered from the vms folder."""
@@ -1118,6 +1125,20 @@ class TestWaydroidStart(unittest.TestCase):
         self.assertFalse(result)
         show_ui.assert_not_called()
         self.assertTrue(any("did not boot" in message for message, _level in logs))
+
+    def test_start_reports_a_missing_wrapper_before_checking_the_container(self):
+        """The wrapper error is the useful one for an unsupported second instance."""
+        logs = []
+        backend = waydroid_backend_helper(("default", "alt"), logs=logs)
+        with (
+            patch.object(backend, "_matching_processes", return_value=[]),
+            patch.object(backend, "_session_running", return_value=False),
+            patch.object(backend, "_ensure_container_service") as container,
+            patch.object(backend, "_launch_argv", return_value=[]),
+        ):
+            self.assertFalse(backend.start_instance(1))
+        container.assert_not_called()
+        self.assertTrue(any("waydroid-multi" in message for message, _level in logs))
 
     def test_wait_until_booted_reports_an_unauthorized_host_key(self):
         """A lost ADB key is reported once and the UI is shown to authorize it."""
