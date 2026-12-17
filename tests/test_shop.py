@@ -71,6 +71,26 @@ class TestShopTasks(unittest.TestCase):
                 self.assertEqual(task(SESSION), TaskResult(False, DEFAULT))
                 self.take_screenshot.assert_not_called()
 
+    def test_clicks_found_items_and_reschedules(self):
+        """A found item is clicked, then the search ends when no refresh remains."""
+        for label, task, _tab in self._tasks():
+            with self.subTest(task=label), patch("wosutil.tool.tasks.tasks.shops.get_mystery_shop_level", return_value="free"):
+                calls = 0
+
+                def find_once(*_args, **_kwargs):
+                    nonlocal calls
+                    calls += 1
+                    return (True, (123, 456)) if calls == 1 else (False, None)
+
+                self.find_center.reset_mock(side_effect=True)
+                self.find_center.side_effect = find_once
+                self.click_coords.reset_mock()
+
+                self.assertEqual(task(SESSION), TaskResult(True, 3600))
+
+                self.assertGreater(calls, 1)
+                self.assertEqual(self.click_coords.call_args_list[0].args[:3], (123, 456, SESSION))
+
 
 if __name__ == "__main__":
     unittest.main()

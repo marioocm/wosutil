@@ -21,7 +21,7 @@ from typing import Any
 
 import psutil
 
-from wosutil.config import LOG_DIR, LOG_FILE
+from wosutil.config import COORDINATES, LOG_DIR, LOG_FILE, ROI, TEMPLATE_PATHS
 from wosutil.stop import ToolStopped
 
 # Callables invoked as ``observer(message, level)`` for every log line. Views
@@ -90,7 +90,7 @@ class RecoverableRotatingFileHandler(RotatingFileHandler):
                 self.stream = self._open()
             if self.shouldRollover(record):
                 self.doRollover()
-            super().emit(record)
+            logging.FileHandler.emit(self, record)
         except Exception:
             self.handleError(record)
             self._repair_stream()
@@ -567,8 +567,6 @@ def get_template_path(template_name: str) -> str | None:
     Returns:
         str or None: Path to the template file or None if not found.
     """
-    from wosutil.config import TEMPLATE_PATHS
-
     template_path = TEMPLATE_PATHS.get(template_name)
     if template_path is None:
         log_message(f"Template '{template_name}' not found in TEMPLATE_PATHS", level="error")
@@ -584,8 +582,6 @@ def get_coordinates(coordinate_name: str) -> tuple | None:
     Returns:
         tuple or None: (x, y) coordinates or None if not found.
     """
-    from wosutil.config import COORDINATES
-
     coordinates = COORDINATES.get(coordinate_name)
     if coordinates is None:
         log_message(f"Coordinate '{coordinate_name}' not found in COORDINATES", level="error")
@@ -601,8 +597,6 @@ def get_roi(roi_name: str) -> tuple | None:
     Returns:
         tuple or None: (x, y, width, height) ROI or None if not found.
     """
-    from wosutil.config import ROI
-
     roi = ROI.get(roi_name)
     if roi is None:
         log_message(f"ROI '{roi_name}' not found in ROI", level="error")

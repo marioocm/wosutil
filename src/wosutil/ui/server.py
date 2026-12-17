@@ -699,7 +699,9 @@ class _UiRequestHandler(BaseHTTPRequestHandler):
                 for event in events:
                     self._write_event(event.type, event.data)
                 now = time.monotonic()
-                if not events and now - last_ping >= SSE_PING_SECONDS:
+                if events:
+                    last_ping = now
+                elif now - last_ping >= SSE_PING_SECONDS:
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
                     last_ping = now

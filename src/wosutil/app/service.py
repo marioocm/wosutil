@@ -30,6 +30,12 @@ from wosutil.utils import log_message as default_log_message
 SCHEDULER_INTERVAL_SECONDS = 1.0
 
 
+def _row_profile(entry: dict, profiles: dict, first_profile: str) -> str:
+    """Return the selected profile, falling back when it no longer exists."""
+    profile = entry.get("profile") or first_profile
+    return profile if profile in profiles else first_profile
+
+
 class WosUtilService:
     """Own the application state and expose use cases to any view."""
 
@@ -130,9 +136,7 @@ class WosUtilService:
             index = instance["index"]
             entry = selection.get(str(index), {})
             checked = bool(entry.get("checked", False))
-            profile = entry.get("profile") or first_profile
-            if profile not in profiles:
-                profile = first_profile
+            profile = _row_profile(entry, profiles, first_profile)
             active = self._controller.is_active(index)
             status_text = ""
             tooltip = ""
@@ -271,9 +275,9 @@ class WosUtilService:
         with self._lock:
             self._selection[str(index)] = {"checked": bool(checked), "profile": profile}
             self._selection["max_emulators"] = self._max_instances
-            save_instance_selection(self._selection)
+            saved = save_instance_selection(self._selection)
         self.publish_state()
-        return ActionResult(True)
+        return ActionResult(saved, None if saved else "Could not save the instance selection.")
 
     def set_max_instances(self, value: int) -> ActionResult:
         """Set how many emulators may stay open at the same time."""
@@ -281,25 +285,23 @@ class WosUtilService:
         with self._lock:
             self._max_instances = max_instances
             self._selection["max_emulators"] = max_instances
-            save_instance_selection(self._selection)
+            saved = save_instance_selection(self._selection)
         self._controller.set_max_instances(max_instances)
         self.publish_state()
-        return ActionResult(True)
+        return ActionResult(saved, None if saved else "Could not save the instance selection.")
 
     def selected_instances(self) -> list[tuple[int, str]]:
         """Return the ``(index, profile)`` pairs selected for a run."""
         with self._lock:
             selection = dict(self._selection)
             instances = list(self._instances)
-            first_profile = next(iter(self._profile_manager.profiles), "")
+            profiles = self._profile_manager.profiles
+            first_profile = next(iter(profiles), "")
         selected = []
         for instance in instances:
             entry = selection.get(str(instance["index"]), {})
             if entry.get("checked"):
-                profile = entry.get("profile") or first_profile
-                if profile not in self._profile_manager.profiles:
-                    profile = first_profile
-                selected.append((instance["index"], profile))
+                selected.append((instance["index"], _row_profile(entry, profiles, first_profile)))
         return selected
 
     # --- Tool ---

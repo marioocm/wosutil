@@ -16,6 +16,8 @@ import contextlib
 import ctypes
 import os
 
+import psutil
+
 from wosutil.utils import log_message
 
 # ShowWindow flags (winuser.h).
@@ -155,8 +157,6 @@ def _window_process_matches(hwnd, wanted_names):
     pid = _window_process_pid(hwnd)
     if not pid:
         return False
-    import psutil
-
     try:
         name = psutil.Process(pid).name()
     except (psutil.NoSuchProcess, psutil.AccessDenied):

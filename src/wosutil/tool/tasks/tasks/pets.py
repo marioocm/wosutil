@@ -212,6 +212,20 @@ def _chest_center_is_attempted(chest, attempted_centers):
     return any(abs(cx - ax) <= PET_ADVENTURE_CHEST_ATTEMPT_PROXIMITY and abs(cy - ay) <= PET_ADVENTURE_CHEST_ATTEMPT_PROXIMITY for ax, ay in attempted_centers)
 
 
+def _retry_detect_pet_adventure_chests(session, attempts, delay, log_retries=False):
+    """Detect the 3 chests, retrying while animations hide some of them."""
+    chests = None
+    for _ in range(attempts):
+        chests = detect_pet_adventure_chests(session)
+        if chests and len(chests) >= 3:
+            return chests
+        if log_retries:
+            log_message("Fewer than 3 pet adventure chests detected, retrying...", level="info")
+        time.sleep(delay)
+        ensure_pet_adventure_screen(session)
+    return chests
+
+
 def _detect_three_pet_adventure_chests(session):
     """Detects the 3 pet adventure chests, retrying until they are visible.
 
@@ -226,13 +240,7 @@ def _detect_three_pet_adventure_chests(session):
         list: Detected chests, or a list with fewer than 3 entries if they never
             became visible within the retry budget.
     """
-    for _ in range(PET_ADVENTURE_CHEST_START_RETRY_ATTEMPTS):
-        chests = detect_pet_adventure_chests(session)
-        if chests and len(chests) >= 3:
-            return chests
-        time.sleep(PET_ADVENTURE_CHEST_START_RETRY_SECONDS)
-        ensure_pet_adventure_screen(session)
-    return chests
+    return _retry_detect_pet_adventure_chests(session, PET_ADVENTURE_CHEST_START_RETRY_ATTEMPTS, PET_ADVENTURE_CHEST_START_RETRY_SECONDS)
 
 
 def start_pet_adventure_chest(session, x, y):
@@ -467,14 +475,12 @@ def _detect_pet_adventure_chests_with_retry(session):
         list: Detected chests, or a list with fewer than 3 entries if they never
             became visible within the retry budget.
     """
-    for _ in range(PET_ADVENTURE_CHESTS_DETECT_RETRY_ATTEMPTS):
-        chests = detect_pet_adventure_chests(session)
-        if chests and len(chests) >= 3:
-            return chests
-        log_message("Fewer than 3 pet adventure chests detected, retrying...", level="info")
-        time.sleep(PET_ADVENTURE_CHESTS_DETECT_RETRY_SECONDS)
-        ensure_pet_adventure_screen(session)
-    return chests
+    return _retry_detect_pet_adventure_chests(
+        session,
+        PET_ADVENTURE_CHESTS_DETECT_RETRY_ATTEMPTS,
+        PET_ADVENTURE_CHESTS_DETECT_RETRY_SECONDS,
+        log_retries=True,
+    )
 
 
 def _finish_pet_adventure_starts(session, result):
