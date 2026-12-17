@@ -34,6 +34,11 @@ from wosutil.utils import get_roi, get_template_path, log_message
 def _read_intel_reschedule(session):
     """Read the intel refresh timer and return the reschedule delay.
 
+    The timer can appear in two different locations on the intel screen. Only
+    one of them usually contains a timer, so a miss in one ROI while the other
+    reads is expected and does not save debug captures. Captures are saved only
+    when neither location yields a timer.
+
     Args:
         session (InstanceSession): Instance session.
 
@@ -46,17 +51,30 @@ def _read_intel_reschedule(session):
         if not screenshot_path:
             log_message("Could not take a screenshot to read the intel timer.", level="error")
             return 4 * 60 * 60
-        try:
+
+        def read_timers(save_debug):
             timers = []
             for roi_name in ("intel_timer", "intel_timer2"):
-                timer = read_screen_time(session, roi=get_roi(roi_name), screenshot_path=screenshot_path, debug_label=roi_name, quiet=True)
+                timer = read_screen_time(
+                    session,
+                    roi=get_roi(roi_name),
+                    screenshot_path=screenshot_path,
+                    debug_label=roi_name if save_debug else None,
+                    quiet=True,
+                )
                 if timer is not None:
                     timers.append((roi_name, timer))
+            return timers
+
+        try:
+            timers = read_timers(save_debug=False)
             valid = [timer for _roi_name, timer in timers if timer >= INTEL_TIMER_MIN_SECONDS]
             if valid:
                 return valid[0]
             if timers:
                 log_message(f"Intel timer read too low: {timers}.", level="warning")
+            else:
+                read_timers(save_debug=True)
         finally:
             delete_temp_screenshot(screenshot_path)
     log_message("No reliable intel timer detected, using default value (4 hours).", level="warning")
