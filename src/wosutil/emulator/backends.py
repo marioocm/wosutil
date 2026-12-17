@@ -9,7 +9,6 @@ stable for the selected emulator.
 """
 
 import json
-import logging
 import os
 import re
 import shutil
@@ -72,11 +71,10 @@ from wosutil.utils import (
     _minimized_startupinfo,
     ensure_directory_exists,
     load_json_file,
+    log_message,
     run_process_robust,
     save_json_file,
 )
-
-logger = logging.getLogger(__name__)
 
 # Seconds between window-position saves while an instance is open, so a manual
 # close (titlebar X / Alt+F4) still remembers the last position.
@@ -428,7 +426,7 @@ class EmulatorBackend(ABC):
 
     def __init__(self, log_func=None, adb_path=None):
         """Initialize the backend with a logging function and ADB binary."""
-        self.log = log_func or logger.info
+        self.log = log_func or log_message
         self.adb = AdbClient(adb_path)
         self.stop_signal = stop_signal
 
@@ -1377,12 +1375,12 @@ class WaydroidBackend(_ConfigBackend):
             if not self._wait_for_session_end(instance_index):
                 self.log(f"Could not stop the headless session of instance {name}.", "error")
                 return False
-        if not self._ensure_container_service(instance_index):
-            return False
 
         argv = self._launch_argv(instance_index)
         if not argv:
             self.log(f"Cannot start instance {name}: the waydroid-multi wrapper was not found on PATH.", "error")
+            return False
+        if not self._ensure_container_service(instance_index):
             return False
 
         instance_id = self._get_instance(instance_index)["id"]

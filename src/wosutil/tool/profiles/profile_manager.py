@@ -3,13 +3,9 @@
 Manages loading, saving, and editing task profiles.
 """
 
-import logging
-
 from wosutil.config import DEFAULT_PROFILE_NAME, PROFILES_FILE
 from wosutil.tool.tasks.task_definitions import get_all_task_ids
-from wosutil.utils import load_json_file, save_json_file
-
-logger = logging.getLogger(__name__)
+from wosutil.utils import load_json_file, log_message, save_json_file
 
 
 class ProfileManager:
@@ -21,7 +17,7 @@ class ProfileManager:
         Args:
             log_func (callable, optional): Function to log messages to the UI.
         """
-        self.log = log_func or logger.info
+        self.log = log_func or log_message
         self.profiles = self.load_profiles()
         if not self.profiles:
             self.log(

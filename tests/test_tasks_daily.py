@@ -53,6 +53,13 @@ class TestClaimStorehouseStamina(unittest.TestCase):
         self.click_on_template.assert_not_called()
         self.back_button.assert_not_called()
 
+    def test_missing_timer_reschedules_with_the_documented_default(self):
+        """When the timer cannot be read, the task falls back to 4 hours."""
+        self.read_screen_time.return_value = None
+
+        self.assertEqual(claim_storehouse_stamina(SESSION), TaskResult(False, 4 * 60 * 60))
+        self.back_button.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

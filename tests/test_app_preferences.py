@@ -1,5 +1,6 @@
 """Tests for the preference validation shared by every view."""
 
+import os
 import unittest
 from dataclasses import replace
 from unittest.mock import patch
@@ -100,3 +101,10 @@ class ApplyPreferencesTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(tasks["a"].priority, 2)
         self.assertEqual(tasks["b"].priority, 1)
+
+    def test_environment_debug_override_is_not_persisted_when_omitted(self):
+        """A WOSUTIL_DEBUG override must not flip the saved debug preference."""
+        with patch.dict(os.environ, {"WOSUTIL_DEBUG": "1"}):
+            result, saved, _logs = self._apply({"emulator": "mumu"}, saved={"debug_mode": False})
+        self.assertTrue(result.ok)
+        self.assertIs(saved["debug_mode"], False)

@@ -564,10 +564,12 @@ def ensure_city_screen(session):
         ):
             log_message(f"Failed to launch game after 3 attempts on instance {session.index}. Restarting emulator...", "error")
             try:
-                backend.stop_instance(session)
+                backend.stop_instance(session.index)
                 if session.runtime.stop_signal.wait(timeout=5):
                     raise ToolStopped()
-                backend.start_instance(session)
+                if not backend.start_instance(session.index):
+                    log_message(f"Could not restart emulator {session.index}.", "error")
+                    return False
                 if session.runtime.stop_signal.wait(timeout=30):
                     raise ToolStopped()
                 log_message(f"Emulator {session.index} restarted. Attempting to launch game again...", "info")
@@ -645,7 +647,9 @@ def launch_and_reach_city_screen(session):
         raise ToolStopped()
 
     # Relaunch the game
-    launch_game_activity(session)
+    if not launch_game_activity(session):
+        log_message(f"Could not launch the game on instance {session.index}.", level="error")
+        return False
 
     # Let the game cold-boot: poll the process without screenshots or back
     # presses, so navigation only starts once the game is actually up.

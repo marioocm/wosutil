@@ -206,7 +206,8 @@ def is_wos_installed(session, retries=3):
         if verify_adb_connected(session, max_attempts=2, wait=2):
             result = execute_adb_command(session, ["shell", "pm", "list", "packages", WHITEOUT_PACKAGE])
             if result and result.returncode == 0:
-                if WHITEOUT_PACKAGE in result.stdout:
+                installed = any(line.strip() == f"package:{WHITEOUT_PACKAGE}" for line in result.stdout.splitlines())
+                if installed:
                     log_message(f"Whiteout Survival ({WHITEOUT_PACKAGE}) is installed on instance {session.index}.", level="success")
                     return True
                 # The query succeeded and the package is absent: definitive.

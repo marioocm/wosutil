@@ -1,7 +1,7 @@
 """Unit tests for reaching and relaunching the city screen."""
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from tests.helpers import make_session, start_patches
 from wosutil.stop import StopSignal, ToolStopped
@@ -26,6 +26,29 @@ class TestEnsureCityScreenNotInstalled(unittest.TestCase):
         mock_launch.assert_not_called()
         SESSION.backend.stop_instance.assert_not_called()
         SESSION.backend.start_instance.assert_not_called()
+
+
+class TestEnsureCityScreenRestart(unittest.TestCase):
+    """The emulator restart fallback addresses the backend by instance index."""
+
+    def test_restart_stops_and_starts_the_session_instance_index(self):
+        """Session objects must never leak into the backend lifecycle calls."""
+        backend = MagicMock()
+        backend.start_instance.return_value = True
+        session = make_session(3, backend=backend)
+        with (
+            patch("wosutil.tool.tasks.navigation.is_wos_running", return_value=False),
+            patch("wosutil.tool.tasks.navigation.is_wos_installed", return_value=True),
+            patch("wosutil.tool.tasks.navigation.retry_operation", return_value=False),
+            patch("wosutil.tool.tasks.navigation.launch_and_reach_city_screen", return_value=True) as mock_launch,
+            patch.object(session.runtime.stop_signal, "wait", return_value=False),
+        ):
+            result = ensure_city_screen(session)
+
+        self.assertTrue(result)
+        backend.stop_instance.assert_called_once_with(3)
+        backend.start_instance.assert_called_once_with(3)
+        mock_launch.assert_called_once_with(session)
 
 
 class TestLaunchAndReachCityScreen(unittest.TestCase):
@@ -117,6 +140,15 @@ class TestLaunchAndReachCityScreen(unittest.TestCase):
         self.is_running.side_effect = [True, False, False]
 
         self.assertFalse(launch_and_reach_city_screen(SESSION))
+
+    def test_aborts_immediately_when_the_launch_command_fails(self):
+        """A failed launch command skips boot polling and navigation entirely."""
+        self.launch.return_value = False
+
+        self.assertFalse(launch_and_reach_city_screen(SESSION))
+        self.is_running.assert_not_called()
+        self.on_city.assert_not_called()
+        self.back.assert_not_called()
 
 
 if __name__ == "__main__":
