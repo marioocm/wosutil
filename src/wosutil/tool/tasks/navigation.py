@@ -430,13 +430,17 @@ def click_on_sidemenu_text(session, text, delay=CLICK_DELAY, last=False, max_scr
         max_scrolls (int): Number of extra scrolls performed when the text is
             not found.
 
+    Debug captures are only saved when the text is still missing after the
+    last scroll, so a retry that succeeds is not reported as an error.
+
     Returns:
         bool: True if the text was found and clicked, False otherwise.
     """
     for scroll_count in range(max_scrolls + 1):
-        if click_on_text(text, session, roi="sidemenu", delay=delay, last=last):
+        is_last_attempt = scroll_count == max_scrolls
+        if click_on_text(text, session, roi="sidemenu", delay=delay, last=last, save_debug=is_last_attempt):
             return True
-        if scroll_count == max_scrolls:
+        if is_last_attempt:
             break
         log_message(f"Text '{text}' NOT found in side menu, scrolling and searching again.", level="info")
         scroll_sidemenu(session)

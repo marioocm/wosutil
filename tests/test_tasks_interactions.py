@@ -240,6 +240,12 @@ class TestClickOnText(unittest.TestCase):
         self.assertFalse(click_on_text("Missing", SESSION))
         self.click_coords.assert_not_called()
 
+    def test_skips_debug_capture_when_disabled(self):
+        """save_debug=False omits the debug label so intermediate retries do not save captures."""
+        self.find_center.return_value = (False, None)
+        self.assertFalse(click_on_text("Missing", SESSION, save_debug=False))
+        self.find_center.assert_called_once_with("/tmp/shot.png", "Missing", roi=None, session=SESSION, debug_label=None, last=False)
+
     def test_returns_false_without_screenshot(self):
         """No click happens when a screenshot cannot be taken."""
         self.take_screenshot.return_value = None

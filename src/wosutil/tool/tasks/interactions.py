@@ -194,7 +194,7 @@ def click_on_template(
             delete_temp_screenshot(screenshot_path)
 
 
-def click_on_text(text, session, roi=None, delay=CLICK_DELAY, screenshot_path=None, last=False):
+def click_on_text(text, session, roi=None, delay=CLICK_DELAY, screenshot_path=None, last=False, save_debug=True):
     """Takes a screenshot and clicks the center of the given text if found.
 
     Text-based counterpart of :func:`click_on_template` for menus whose
@@ -213,6 +213,9 @@ def click_on_text(text, session, roi=None, delay=CLICK_DELAY, screenshot_path=No
             no click between captures).
         last (bool): When True click the lowest occurrence of the text instead
             of the first one.
+        save_debug (bool): When False, skip saving OCR debug captures if the
+            text is not found. Retrying callers use this on intermediate
+            attempts so only a definitive failure is reported.
 
     Returns:
         bool: True if the text was found and clicked, False otherwise.
@@ -234,7 +237,7 @@ def click_on_text(text, session, roi=None, delay=CLICK_DELAY, screenshot_path=No
             text,
             roi=resolved_roi,
             session=session,
-            debug_label=f"click_text_{text}",
+            debug_label=f"click_text_{text}" if save_debug else None,
             last=last,
         )
         if not found or not center:
