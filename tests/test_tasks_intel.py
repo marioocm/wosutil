@@ -325,27 +325,39 @@ class TestReadIntelReschedule(unittest.TestCase):
         self.addCleanup(self.get_roi_patch.stop)
 
     def test_reads_both_rois_from_one_screenshot(self):
-        """Both timer locations are tried and the valid value is returned."""
-        self.read_time.side_effect = [None, 7200]
+        """Both timer locations are tried and a hit in either returns the valid value without debug captures."""
+        for timers in ([None, 7200], [7200, None]):
+            with self.subTest(timers=timers):
+                self.read_time.reset_mock()
+                self.take_shot.reset_mock()
+                self.delete_shot.reset_mock()
+                self.read_time.side_effect = timers
 
-        result = _read_intel_reschedule(SESSION)
+                result = _read_intel_reschedule(SESSION)
 
-        self.assertEqual(result, 7200)
-        self.take_shot.assert_called_once_with(SESSION)
-        self.delete_shot.assert_called_once_with("/tmp/intel.png")
-        self.assertEqual(self.read_time.call_count, 2)
-        for read_call in self.read_time.call_args_list:
-            self.assertEqual(read_call.kwargs["screenshot_path"], "/tmp/intel.png")
-            self.assertTrue(read_call.kwargs["quiet"])
+                self.assertEqual(result, 7200)
+                self.take_shot.assert_called_once_with(SESSION)
+                self.delete_shot.assert_called_once_with("/tmp/intel.png")
+                self.assertEqual(self.read_time.call_count, 2)
+                for read_call in self.read_time.call_args_list:
+                    self.assertEqual(read_call.kwargs["screenshot_path"], "/tmp/intel.png")
+                    self.assertIsNone(read_call.kwargs["debug_label"])
+                    self.assertTrue(read_call.kwargs["quiet"])
 
     def test_returns_default_when_both_rois_miss(self):
-        """A miss in both locations falls back to the four-hour delay."""
+        """A miss in both locations falls back to the four-hour delay and saves debug captures."""
         self.read_time.return_value = None
 
         result = _read_intel_reschedule(SESSION)
 
         self.assertEqual(result, 4 * 60 * 60)
-        self.assertEqual(self.read_time.call_count, 2)
+        self.assertEqual(self.read_time.call_count, 4)
+        self.assertEqual(
+            [read_call.kwargs["debug_label"] for read_call in self.read_time.call_args_list],
+            [None, None, "intel_timer", "intel_timer2"],
+        )
+        self.take_shot.assert_called_once_with(SESSION)
+        self.delete_shot.assert_called_once_with("/tmp/intel.png")
 
 
 if __name__ == "__main__":
