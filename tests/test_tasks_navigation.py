@@ -262,7 +262,7 @@ class TestGoTundraTrek(unittest.TestCase):
         """The Daily tab is opened and the Tundra Trek entry is clicked by text."""
         self.assertTrue(go_tundra_trek(SESSION))
         self.go_sidemenu_daily.assert_called_once_with(SESSION)
-        self.click_text.assert_called_once_with("Tundra Trek", SESSION, roi="sidemenu", delay=1.0, last=False)
+        self.click_text.assert_called_once_with("Tundra Trek", SESSION, roi="sidemenu", delay=1.0, last=False, save_debug=False)
         self.scroll_screen.assert_not_called()
 
     def test_returns_false_when_daily_tab_not_reached(self):
@@ -313,7 +313,7 @@ class TestGoPetAdventure(unittest.TestCase):
         """The Daily tab is opened and the lowest Pet Adventure entry is clicked by text."""
         self.assertTrue(go_pet_adventure(SESSION))
         self.go_sidemenu_daily.assert_called_once_with(SESSION)
-        self.click_text.assert_called_once_with("Pet Adventure", SESSION, roi="sidemenu", delay=1.0, last=True)
+        self.click_text.assert_called_once_with("Pet Adventure", SESSION, roi="sidemenu", delay=1.0, last=True, save_debug=False)
         self.scroll_screen.assert_not_called()
 
     def test_returns_false_when_daily_tab_not_reached(self):
@@ -350,7 +350,7 @@ class TestGoIsland(unittest.TestCase):
         self.assertTrue(go_island(SESSION))
         self.go_sidemenu_daily.assert_called_once_with(SESSION)
         self.scroll_screen.assert_called_once_with(13, 500, 13, 0, 500, SESSION, hold_end_ms=500, delay=1.0)
-        self.click_text.assert_called_once_with("Tree", SESSION, roi="sidemenu", delay=4, last=False)
+        self.click_text.assert_called_once_with("Tree", SESSION, roi="sidemenu", delay=4, last=False, save_debug=False)
         self.assertEqual(self.click_coords.call_count, 2)
         self.click_coords.assert_any_call(100, 70, SESSION)
 
@@ -361,6 +361,7 @@ class TestGoIsland(unittest.TestCase):
         self.assertEqual(self.scroll_screen.call_count, 2)
         self.assertEqual(self.click_text.call_count, 2)
         self.assertEqual(self.click_coords.call_count, 2)
+        self.assertEqual(self.click_text.call_args.kwargs["save_debug"], True)
 
     def test_returns_false_when_daily_tab_not_reached(self):
         """Navigation fails when the Daily tab cannot be reached."""
@@ -393,15 +394,16 @@ class TestClickOnSidemenuText(unittest.TestCase):
     def test_clicks_without_scrolling_when_visible(self):
         """A visible entry is clicked without scrolling the menu."""
         self.assertTrue(click_on_sidemenu_text(SESSION, "Tundra Trek", delay=1.0))
-        self.click_text.assert_called_once_with("Tundra Trek", SESSION, roi="sidemenu", delay=1.0, last=False)
+        self.click_text.assert_called_once_with("Tundra Trek", SESSION, roi="sidemenu", delay=1.0, last=False, save_debug=False)
         self.scroll_screen.assert_not_called()
 
     def test_scrolls_and_searches_again_when_missing(self):
-        """A missing entry is searched again after one scroll."""
+        """A missing entry is searched again after one scroll, without debug capture until the last attempt."""
         self.click_text.side_effect = [False, True]
         self.assertTrue(click_on_sidemenu_text(SESSION, "Tree", delay=4, last=True))
         self.assertEqual(self.click_text.call_count, 2)
-        self.click_text.assert_called_with("Tree", SESSION, roi="sidemenu", delay=4, last=True)
+        self.assertEqual([call.kwargs["save_debug"] for call in self.click_text.call_args_list], [False, True])
+        self.click_text.assert_called_with("Tree", SESSION, roi="sidemenu", delay=4, last=True, save_debug=True)
         self.scroll_screen.assert_called_once_with(
             SIDEMENU_SCROLL_START[0],
             SIDEMENU_SCROLL_START[1],
@@ -419,6 +421,7 @@ class TestClickOnSidemenuText(unittest.TestCase):
         self.assertFalse(click_on_sidemenu_text(SESSION, "Missing"))
         self.assertEqual(self.click_text.call_count, 2)
         self.assertEqual(self.scroll_screen.call_count, 1)
+        self.assertEqual(self.click_text.call_args.kwargs["save_debug"], True)
 
 
 class TestIsGameOnScreen(unittest.TestCase):
