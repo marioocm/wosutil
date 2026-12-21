@@ -152,6 +152,11 @@ WHITEOUT_ACTIVITY = "com.unity3d.player.MyMainPlayerActivity"  # Main game activ
 TEMPLATE_PATHS = {
     # City main screen
     "world": os.path.join(TEMPLATES_DIR, "city", "world.png"),
+    # Events
+    "events": os.path.join(TEMPLATES_DIR, "city", "events", "events.png"),
+    "endless_trial": os.path.join(TEMPLATES_DIR, "city", "events", "endless_trial", "endless_trial.png"),
+    "endless_trial_attack": os.path.join(TEMPLATES_DIR, "city", "events", "endless_trial", "attack.png"),
+    "endless_trial_claim": os.path.join(TEMPLATES_DIR, "city", "events", "endless_trial", "claim.png"),
     # World map
     "city_icon": os.path.join(TEMPLATES_DIR, "world", "cityicon.png"),
     # Alliance tech
@@ -270,6 +275,12 @@ COORDINATES = {
 ROI = {
     "city": (614, 1178, 70, 53),
     "world": (627, 1175, 46, 55),
+    "events": (497, 113, 223, 497),
+    "events_tabs": (1, 86, 719, 99),
+    "endless_trial_progress": (65, 1192, 54, 24),
+    "endless_trial_attack": (155, 676, 410, 476),
+    "endless_trial_timer": (292, 1134, 142, 36),
+    "endless_trial_claim": (24, 377, 675, 584),
     "tech_thumb": (58, 322, 510, 958),
     "sidemenu": (0, 173, 484, 759),
     "shop_tabs": (0, 1195, 719, 85),

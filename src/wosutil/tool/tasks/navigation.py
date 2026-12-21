@@ -49,6 +49,16 @@ SIDEMENU_SCROLL_HOLD_END_MS = 500
 
 SIDEMENU_SEARCH_MAX_SCROLLS = 1
 
+EVENTS_SCROLL_START = (626, 140)
+
+EVENTS_SCROLL_END = (20, 140)
+
+EVENTS_SCROLL_DURATION_MS = 500
+
+EVENTS_SCROLL_HOLD_END_MS = 500
+
+EVENTS_SEARCH_MAX_SCROLLS = 3
+
 
 def is_game_on_screen(session, template_name, roi_name=None, screenshot_path=None, threshold=SCREEN_CHECK_THRESHOLD):
     """Checks if the game is on the screen identified by a template and ROI.
@@ -187,6 +197,47 @@ def go_cityworld(session):
         session (InstanceSession): Instance session.
     """
     click_on("world", session, delay=2.0)
+
+
+def go_endless_trial_tab(session):
+    """Navigates to the Endless Trial tab inside the Events screen.
+
+    Opens the Events screen from the city and searches the top tab bar for the
+    Endless Trial icon, scrolling horizontally up to
+    ``EVENTS_SEARCH_MAX_SCROLLS`` times when it is not visible.
+
+    Args:
+        session (InstanceSession): Instance session.
+
+    Returns:
+        bool: True if the Endless Trial tab was found and clicked, False otherwise.
+    """
+    if not go_events_tab(session):
+        return False
+    if not click_on_events_template(session, "endless_trial", delay=1.0):
+        log_message("Endless Trial tab NOT found in events tabs. Aborting.", level="warning")
+        return False
+    return True
+
+
+def go_events_tab(session):
+    """Navigates to the Events screen, ensuring the city screen first.
+
+    The Events icon is searched inside the ``events`` ROI on the city screen and
+    clicked to open the Events screen.
+
+    Args:
+        session (InstanceSession): Instance session.
+
+    Returns:
+        bool: True if the Events icon was found and clicked, False otherwise.
+    """
+    if not ensure_city_screen(session):
+        return False
+    if not click_on_template("events", session, roi="events", delay=1.5):
+        log_message("Events icon NOT found. Aborting.", level="warning")
+        return False
+    return True
 
 
 def go_exploration_tab(session):
@@ -411,6 +462,52 @@ def scroll_sidemenu(session, delay=1.0):
         hold_end_ms=SIDEMENU_SCROLL_HOLD_END_MS,
         delay=delay,
     )
+
+
+def scroll_events(session, delay=1.0):
+    """Scrolls the Events top tab bar horizontally one step.
+
+    Args:
+        session (InstanceSession): Instance session.
+        delay (float): Delay after the scroll in seconds.
+    """
+    scroll_screen(
+        EVENTS_SCROLL_START[0],
+        EVENTS_SCROLL_START[1],
+        EVENTS_SCROLL_END[0],
+        EVENTS_SCROLL_END[1],
+        EVENTS_SCROLL_DURATION_MS,
+        session,
+        hold_end_ms=EVENTS_SCROLL_HOLD_END_MS,
+        delay=delay,
+    )
+
+
+def click_on_events_template(session, template_name, delay=CLICK_DELAY, max_scrolls=EVENTS_SEARCH_MAX_SCROLLS):
+    """Clicks an Events tab icon by template, scrolling the top bar when it is not visible.
+
+    The Events screen shows its tabs horizontally and only a few are visible at
+    once, so a missing icon triggers a horizontal scroll and another search, up
+    to ``max_scrolls`` times.
+
+    Args:
+        session (InstanceSession): Instance session.
+        template_name (str): Template name in ``TEMPLATE_PATHS`` to click.
+        delay (float): Delay after the click.
+        max_scrolls (int): Number of extra scrolls performed when the icon is
+            not found.
+
+    Returns:
+        bool: True if the icon was found and clicked, False otherwise.
+    """
+    for scroll_count in range(max_scrolls + 1):
+        if click_on_template(template_name, session, roi="events_tabs", delay=delay):
+            return True
+        if scroll_count == max_scrolls:
+            break
+        log_message(f"Template '{template_name}' NOT found in events tabs, scrolling and searching again.", level="info")
+        scroll_events(session)
+    return False
 
 
 def click_on_sidemenu_text(session, text, delay=CLICK_DELAY, last=False, max_scrolls=SIDEMENU_SEARCH_MAX_SCROLLS):
