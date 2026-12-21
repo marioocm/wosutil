@@ -20,6 +20,7 @@ from wosutil.tool.tasks.tasks.daily import (
     claim_storehouse_stamina,
     claim_vip_daily_rewards,
 )
+from wosutil.tool.tasks.tasks.endless_trial import ENDLESS_TRIAL_FALLBACK_RESCHEDULE_SECONDS, play_endless_trial
 from wosutil.tool.tasks.tasks.intel import do_intel_missions
 from wosutil.tool.tasks.tasks.pets import (
     activate_daily_pet_skills,
@@ -96,11 +97,20 @@ def get_task_definitions() -> dict[str, TaskSpec]:
             category="mail",
         ),
         TaskSpec(
+            id="play_endless_trial",
+            name="Endless Trial",
+            description="Attacks the Endless Trial beast up to 3 times, claims the 3 rewards, and reschedules to 00:30 UTC.",
+            function=play_endless_trial,
+            priority=16,
+            reschedule_seconds=ENDLESS_TRIAL_FALLBACK_RESCHEDULE_SECONDS,
+            category="events",
+        ),
+        TaskSpec(
             id="claim_alliance_chests",
             name="Claim Alliance Chests",
             description="Claims alliance chests from the alliance menu",
             function=claim_alliance_chests,
-            priority=16,
+            priority=17,
             reschedule_seconds=10 * 60 * 60,  # 10 hours
             category="alliance",
         ),
@@ -109,7 +119,7 @@ def get_task_definitions() -> dict[str, TaskSpec]:
             name="Claim Triumph Rewards",
             description="Claims triumph rewards from the alliance menu",
             function=claim_triumph,
-            priority=17,
+            priority=18,
             reschedule_seconds=12 * 60 * 60,  # 12 hours
             category="alliance",
         ),
@@ -145,7 +155,7 @@ def get_task_definitions() -> dict[str, TaskSpec]:
             name="Claim Nomadic Shop Resources and VIP",
             description="Claims resources (iron, coal, wood, meat) and VIP from the nomadic shop, using free refresh when available, and reschedules to 00:00 UTC when everything is claimed.",
             function=claim_nomadic_shop_rss_and_vip,
-            priority=18,
+            priority=19,
             reschedule_seconds=4 * 60 * 60,  # 4 hours
             category="shop",
         ),
@@ -154,7 +164,7 @@ def get_task_definitions() -> dict[str, TaskSpec]:
             name="Claim Mystery Shop Items",
             description="Claims redeemable items from the mystery shop (free items always, widgets depending on the user preference), rescheduling to 00:00 UTC when everything is claimed.",
             function=claim_mystery_shop,
-            priority=19,
+            priority=20,
             reschedule_seconds=4 * 60 * 60,  # 4 hours
             category="shop",
         ),

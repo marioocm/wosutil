@@ -24,6 +24,7 @@ from wosutil.emulator.image_utils import (
     get_box_center,
     load_template,
     non_max_suppression,
+    read_screen_text_line,
     read_screen_time,
 )
 
@@ -171,6 +172,19 @@ class TestImageUtils(unittest.TestCase):
         result, _read_line = self._read_timer(return_value=("01:00:00", 0.99), max_seconds=60)
 
         self.assertIsNone(result)
+
+    def test_read_screen_text_line_reads_short_text(self):
+        """Recognition-only OCR returns the text of a tight single-line ROI."""
+        with patch("wosutil.emulator.image_utils.ocr.read_line", return_value=("2/3", 0.99)) as read_line:
+            result = read_screen_text_line(self.session, roi=(0, 0, 10, 10), screenshot_path=self.screenshot_path)
+        self.assertEqual(result, "2/3")
+        read_line.assert_called_once()
+
+    def test_read_screen_text_line_rejects_low_confidence_and_missing_image(self):
+        """Low-confidence OCR reads and unreadable screenshots yield None."""
+        with patch("wosutil.emulator.image_utils.ocr.read_line", return_value=("2/3", 0.1)):
+            self.assertIsNone(read_screen_text_line(self.session, roi=(0, 0, 10, 10), screenshot_path=self.screenshot_path))
+        self.assertIsNone(read_screen_text_line(self.session, roi=(0, 0, 10, 10), screenshot_path=os.path.join(self.temp_dir, "missing.png")))
 
     def test_preprocess_timer_red_text_isolates_red_digits(self):
         """The red-text mask keeps only saturated red (timer digits) pixels."""

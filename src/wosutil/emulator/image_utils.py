@@ -436,6 +436,52 @@ def read_screen_time(
         return None
 
 
+def read_screen_text_line(
+    session,
+    roi: tuple[int, int, int, int] | None = None,
+    debug_label: str | None = None,
+    screenshot_path: str | None = None,
+    quiet: bool = False,
+) -> str | None:
+    """Read a short single-line text from an ROI using recognition-only OCR.
+
+    Small fixed strips such as the Endless Trial progress ("2/3") are too tight
+    for the text detector, so the crop is fed directly to the recognition-only
+    engine, like the timers. On failure the original ROI image is saved to the
+    debug directory so the read can be reviewed.
+
+    Args:
+        session (InstanceSession): Instance session to take the screenshot from.
+        roi (tuple, optional): Region of interest (x, y, w, h) to read.
+        debug_label (str, optional): Label used to name the debug image on failure.
+        screenshot_path (str, optional): Reuse an already taken screenshot
+            instead of capturing a new one. The file is not deleted here.
+        quiet (bool): Log a missing text at debug level instead of warning.
+
+    Returns:
+        str or None: The recognized text, or None when it could not be read.
+    """
+    original_img: Image.Image | None = None
+    try:
+        img = _load_roi_image(session, roi, screenshot_path)
+        if img is None:
+            log_message("Could not take screenshot for text OCR.", level="error")
+            return None
+        original_img = img.copy()
+        text, score = ocr.read_line(_pil_to_bgr(img))
+        if score >= ocr.MIN_SCORE and text.strip():
+            return text.strip()
+        log_message(f"No text detected in OCR text: '{text.strip()}'", level="debug" if quiet else "warning")
+        if debug_label:
+            _save_ocr_debug_images(debug_label, session.index, original_img, None)
+        return None
+    except Exception as e:
+        log_message(f"Error reading text from screen: {e}", level="error")
+        if debug_label:
+            _save_ocr_debug_images(debug_label, session.index, original_img, None)
+        return None
+
+
 def parse_utc_text(text: str) -> tuple[int, int, int, int, int] | None:
     """Parse the game clock (date and time in UTC) from OCR text.
 

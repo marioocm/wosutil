@@ -8,6 +8,11 @@ from wosutil.config import (
     SCREEN_CHECK_THRESHOLD,
 )
 from wosutil.tool.tasks.navigation import (
+    EVENTS_SCROLL_DURATION_MS,
+    EVENTS_SCROLL_END,
+    EVENTS_SCROLL_HOLD_END_MS,
+    EVENTS_SCROLL_START,
+    EVENTS_SEARCH_MAX_SCROLLS,
     SIDEMENU_SCROLL_DURATION_MS,
     SIDEMENU_SCROLL_END,
     SIDEMENU_SCROLL_HOLD_END_MS,
@@ -15,9 +20,12 @@ from wosutil.tool.tasks.navigation import (
     WORLD_MAP_SEARCH_SCROLL_DURATION_MS,
     WORLD_MAP_SEARCH_SCROLL_END,
     WORLD_MAP_SEARCH_SCROLL_START,
+    click_on_events_template,
     click_on_sidemenu_text,
     ensure_hero_recruit_screen,
     go_alliance_tab,
+    go_endless_trial_tab,
+    go_events_tab,
     go_hero_recruit_screen,
     go_island,
     go_pet_adventure,
@@ -28,6 +36,7 @@ from wosutil.tool.tasks.navigation import (
     go_worldmap_search,
     is_game_on_hero_recruit_screen,
     is_game_on_screen,
+    scroll_events,
 )
 
 SESSION = make_session(0)
@@ -242,6 +251,113 @@ class TestGoSidemenuTab(unittest.TestCase):
         self.assertFalse(go_sidemenu_city(SESSION))
         self.assertFalse(go_sidemenu_daily(SESSION))
         self.click_template.assert_not_called()
+
+
+class TestGoEventsTab(unittest.TestCase):
+    """Test cases for the Events screen and Endless Trial tab navigation."""
+
+    def setUp(self):
+        """Set up shared mocks."""
+        self.ensure_city, self.click_template = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.ensure_city_screen",
+            "wosutil.tool.tasks.navigation.click_on_template",
+        )
+        self.ensure_city.return_value = True
+        self.click_template.return_value = True
+
+    def test_go_events_tab_ensures_city_and_clicks_events_icon(self):
+        """The Events screen opens by ensuring the city and clicking the events icon in its ROI."""
+        self.assertTrue(go_events_tab(SESSION))
+        self.ensure_city.assert_called_once_with(SESSION)
+        self.click_template.assert_called_once_with("events", SESSION, roi="events", delay=1.5)
+
+    def test_go_events_tab_fails_without_city_or_icon(self):
+        """Navigation fails when the city screen or the events icon cannot be reached."""
+        self.ensure_city.return_value = False
+        self.assertFalse(go_events_tab(SESSION))
+        self.click_template.assert_not_called()
+
+        self.ensure_city.return_value = True
+        self.click_template.return_value = False
+        self.assertFalse(go_events_tab(SESSION))
+
+    def test_go_endless_trial_tab_opens_events_and_clicks_tab(self):
+        """Endless Trial opens through the Events screen and clicks its tab icon."""
+        with (
+            patch("wosutil.tool.tasks.navigation.go_events_tab", return_value=True) as go_events,
+            patch("wosutil.tool.tasks.navigation.click_on_events_template", return_value=True) as click_events,
+        ):
+            self.assertTrue(go_endless_trial_tab(SESSION))
+        go_events.assert_called_once_with(SESSION)
+        click_events.assert_called_once_with(SESSION, "endless_trial", delay=1.0)
+
+    def test_go_endless_trial_tab_fails_when_events_missing(self):
+        """A failed Events navigation skips the tab search."""
+        with (
+            patch("wosutil.tool.tasks.navigation.go_events_tab", return_value=False) as go_events,
+            patch("wosutil.tool.tasks.navigation.click_on_events_template") as click_events,
+        ):
+            self.assertFalse(go_endless_trial_tab(SESSION))
+        go_events.assert_called_once_with(SESSION)
+        click_events.assert_not_called()
+
+    def test_go_endless_trial_tab_fails_when_tab_missing(self):
+        """A missing Endless Trial tab fails the navigation."""
+        with (
+            patch("wosutil.tool.tasks.navigation.go_events_tab", return_value=True),
+            patch("wosutil.tool.tasks.navigation.click_on_events_template", return_value=False) as click_events,
+        ):
+            self.assertFalse(go_endless_trial_tab(SESSION))
+        click_events.assert_called_once_with(SESSION, "endless_trial", delay=1.0)
+
+
+class TestEventsScrollAndSearch(unittest.TestCase):
+    """Test cases for the horizontal Events tab scroll and template search."""
+
+    def setUp(self):
+        """Set up shared mocks."""
+        self.click_template, self.scroll_events = start_patches(
+            self,
+            "wosutil.tool.tasks.navigation.click_on_template",
+            "wosutil.tool.tasks.navigation.scroll_events",
+        )
+        self.click_template.return_value = True
+
+    def test_scroll_events_swipes_top_bar_horizontally(self):
+        """The top tab bar scrolls from right to left at its vertical center."""
+        with patch("wosutil.tool.tasks.navigation.scroll_screen") as scroll_screen:
+            scroll_events(SESSION)
+        scroll_screen.assert_called_once_with(
+            EVENTS_SCROLL_START[0],
+            EVENTS_SCROLL_START[1],
+            EVENTS_SCROLL_END[0],
+            EVENTS_SCROLL_END[1],
+            EVENTS_SCROLL_DURATION_MS,
+            SESSION,
+            hold_end_ms=EVENTS_SCROLL_HOLD_END_MS,
+            delay=1.0,
+        )
+
+    def test_clicks_without_scrolling_when_visible(self):
+        """A visible tab icon is clicked without scrolling."""
+        self.assertTrue(click_on_events_template(SESSION, "endless_trial", delay=1.0))
+        self.click_template.assert_called_once_with("endless_trial", SESSION, roi="events_tabs", delay=1.0)
+        self.scroll_events.assert_not_called()
+
+    def test_scrolls_and_searches_again_when_missing(self):
+        """A missing icon scrolls horizontally and retries until found."""
+        self.click_template.side_effect = [False, False, True]
+        self.assertTrue(click_on_events_template(SESSION, "endless_trial"))
+        self.assertEqual(self.click_template.call_count, 3)
+        self.assertEqual(self.scroll_events.call_count, 2)
+
+    def test_returns_false_after_max_scrolls(self):
+        """The search stops after the configured maximum number of scrolls."""
+        self.click_template.return_value = False
+        self.assertFalse(click_on_events_template(SESSION, "endless_trial"))
+        self.assertEqual(self.click_template.call_count, EVENTS_SEARCH_MAX_SCROLLS + 1)
+        self.assertEqual(self.scroll_events.call_count, EVENTS_SEARCH_MAX_SCROLLS)
 
 
 class TestGoTundraTrek(unittest.TestCase):
