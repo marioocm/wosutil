@@ -1,6 +1,7 @@
 """Endless Trial automation task."""
 
 import re
+import time
 
 from wosutil.emulator.emulator_manager import click_on_coordinates, press_android_back_button
 from wosutil.emulator.image_utils import get_box_center, read_screen_text_line, read_screen_time
@@ -77,8 +78,10 @@ def _attack_endless_trial_beast(session):
         session (InstanceSession): Instance session.
 
     Returns:
-        int or None: Seconds to wait for the round trip (on-screen timer * 2),
-            or None when the attack could not be sent.
+        tuple or None: (wait_seconds, deployed_at), where ``wait_seconds`` is
+            the round-trip wait (on-screen timer * 2) and ``deployed_at`` is
+            the epoch time when Deploy was clicked; None when the attack could
+            not be sent.
     """
     click_on_coordinates(*ENDLESS_TRIAL_GO_COORDINATES, session, delay=2.0)
     if not click_on_template("endless_trial_attack", session, roi="endless_trial_attack", delay=1.5):
@@ -95,9 +98,10 @@ def _attack_endless_trial_beast(session):
         log_message("Could not read the Endless Trial march timer.", level="warning")
         return None
 
+    deployed_at = time.time()
     click_on_coordinates(*ENDLESS_TRIAL_DEPLOY_COORDINATES, session, delay=1.5)
     log_message(f"Endless Trial march deployed, march timer: {timer} seconds.", level="success")
-    return timer * 2
+    return timer * 2, deployed_at
 
 
 def _claim_endless_trial_rewards(session):
@@ -188,17 +192,24 @@ def play_endless_trial(session):
 
         attacks += 1
         log_message(f"Endless Trial attack {attacks}/{ENDLESS_TRIAL_MAX_ATTACKS} (progress {current}/{total})...", level="info")
-        wait_seconds = _attack_endless_trial_beast(session)
-        if wait_seconds is None:
+        attack_result = _attack_endless_trial_beast(session)
+        if attack_result is None:
             log_message("Failed to attack the Endless Trial beast. Aborting task.", level="warning")
             return TaskResult(False, fallback)
+        wait_seconds, deployed_at = attack_result
 
         if not go_endless_trial_tab(session):
             log_message("Could not return to the Endless Trial tab after deploying the attack. Aborting task.", level="warning")
             return TaskResult(False, fallback)
 
-        log_message(f"Waiting {wait_seconds} seconds for the Endless Trial march to return...", level="info")
-        if session.runtime.stop_signal.wait(timeout=wait_seconds):
+        # The march timer starts counting when Deploy is clicked, so the time
+        # spent navigating back to the event tab is part of the wait.
+        remaining = wait_seconds - (time.time() - deployed_at)
+        if remaining <= 0:
+            log_message("Endless Trial march timer elapsed while returning to the tab, checking progress again.", level="info")
+            continue
+        log_message(f"Waiting {remaining:.0f} seconds for the Endless Trial march to return...", level="info")
+        if session.runtime.stop_signal.wait(timeout=remaining):
             raise ToolStopped()
 
     if not _claim_endless_trial_rewards(session):

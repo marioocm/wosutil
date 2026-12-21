@@ -66,22 +66,25 @@ class TestAttackEndlessTrialBeast(unittest.TestCase):
             self.click_template,
             self.read_time,
             self.get_roi,
+            self.time,
         ) = start_patches(
             self,
             "wosutil.tool.tasks.tasks.endless_trial.click_on_coordinates",
             "wosutil.tool.tasks.tasks.endless_trial.click_on_template",
             "wosutil.tool.tasks.tasks.endless_trial.read_screen_time",
             "wosutil.tool.tasks.tasks.endless_trial.get_roi",
+            "wosutil.tool.tasks.tasks.endless_trial.time.time",
         )
         self.click_template.return_value = True
         self.read_time.return_value = 10
         self.get_roi.return_value = (292, 1134, 142, 36)
+        self.time.return_value = 1000.0
 
     def test_clicks_go_attack_reads_timer_and_clicks_fixed_deploy(self):
         """The attack flow clicks Go, finds the moved Attack button, reads the moved timer and clicks Deploy."""
         result = _attack_endless_trial_beast(self.session)
 
-        self.assertEqual(result, 20)
+        self.assertEqual(result, (20, 1000.0))
         self.click_coords.assert_has_calls(
             [
                 call(*ENDLESS_TRIAL_GO_COORDINATES, self.session, delay=2.0),
@@ -184,6 +187,7 @@ class TestPlayEndlessTrial(unittest.TestCase):
             self.attack,
             self.claim,
             self.reschedule,
+            self.time,
             self.wait,
         ) = start_patches(
             self,
@@ -192,15 +196,17 @@ class TestPlayEndlessTrial(unittest.TestCase):
             "wosutil.tool.tasks.tasks.endless_trial._attack_endless_trial_beast",
             "wosutil.tool.tasks.tasks.endless_trial._claim_endless_trial_rewards",
             "wosutil.tool.tasks.tasks.endless_trial._endless_trial_reschedule",
+            "wosutil.tool.tasks.tasks.endless_trial.time.time",
             patch.object(self.session.runtime.stop_signal, "wait", return_value=False),
         )
         self.go_tab.return_value = True
-        self.attack.return_value = 20
+        self.attack.return_value = (20, 100.0)
         self.claim.return_value = True
         self.reschedule.return_value = 1800.0
+        self.time.return_value = 105.0
 
     def test_attacks_until_3_of_3_then_claims_and_reschedules(self):
-        """Starting at 0/3 it attacks 3 times, waits timer x2 on the tab, claims and returns the reschedule."""
+        """Starting at 0/3 it attacks 3 times, waits the remaining timer x2 on the tab, claims and returns the reschedule."""
         self.read_progress.side_effect = [(0, 3), (1, 3), (2, 3), (3, 3)]
 
         result = play_endless_trial(self.session)
@@ -208,9 +214,23 @@ class TestPlayEndlessTrial(unittest.TestCase):
         self.assertEqual(result, TaskResult(True, 1800.0))
         self.assertEqual(self.go_tab.call_count, 1 + ENDLESS_TRIAL_MAX_ATTACKS)  # initial + after every attack
         self.assertEqual(self.attack.call_count, ENDLESS_TRIAL_MAX_ATTACKS)
-        self.assertEqual(self.wait.call_args_list, [call(timeout=20)] * ENDLESS_TRIAL_MAX_ATTACKS)
+        # 5 seconds elapsed navigating back to the tab are subtracted from the 20 second wait.
+        self.assertEqual(self.wait.call_args_list, [call(timeout=15.0)] * ENDLESS_TRIAL_MAX_ATTACKS)
         self.claim.assert_called_once_with(self.session)
         self.reschedule.assert_called_once_with(self.session)
+
+    def test_navigation_time_counts_against_the_deploy_wait(self):
+        """The wait starts at the Deploy click, so returning to the tab consumes part of it."""
+        self.time.return_value = 125.0
+        self.read_progress.side_effect = [(0, 3), (3, 3)]
+
+        result = play_endless_trial(self.session)
+
+        self.assertEqual(result, TaskResult(True, 1800.0))
+        self.assertEqual(self.attack.call_count, 1)
+        self.assertEqual(self.go_tab.call_count, 2)
+        self.wait.assert_not_called()
+        self.claim.assert_called_once_with(self.session)
 
     def test_claims_directly_when_already_completed(self):
         """When the event already shows 3/3 no attack or wait is needed."""
