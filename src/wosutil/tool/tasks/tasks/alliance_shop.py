@@ -40,7 +40,9 @@ ALLIANCE_SHOP_TABS = ("Today", "Week")
 ALLIANCE_SHOP_ITEM_COLUMNS = (139, 360, 580)
 ALLIANCE_SHOP_ITEM_CROP_SIZE = 88
 ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET = 9
-ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET = 16
+# The price button sits ~182 px below the detected icon row top (the gap
+# between the icon and Limit is not clickable and the icon opens item info).
+ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET = 182
 ALLIANCE_SHOP_PURCHASE_SELECT_COORDINATES = (612, 700)
 ALLIANCE_SHOP_PURCHASE_CONFIRM_COORDINATES = (360, 828)
 ALLIANCE_SHOP_PURCHASE_DELAY = 1.0
@@ -425,8 +427,8 @@ def _should_buy_alliance_shop_item(choice, discount_percent):
 
 
 def _buy_alliance_shop_item(session, column_center, row_y):
-    """Purchase one item by clicking below its icon and confirming the dialog."""
-    click_y = row_y + ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET + ALLIANCE_SHOP_ITEM_CROP_SIZE + ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET
+    """Purchase one item by clicking its price button below the icon and confirming."""
+    click_y = row_y + ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET
     click_on_coordinates(column_center, click_y, session, delay=ALLIANCE_SHOP_PURCHASE_DELAY)
     click_on_coordinates(*ALLIANCE_SHOP_PURCHASE_SELECT_COORDINATES, session, delay=ALLIANCE_SHOP_PURCHASE_DELAY)
     click_on_coordinates(*ALLIANCE_SHOP_PURCHASE_CONFIRM_COORDINATES, session, delay=ALLIANCE_SHOP_PURCHASE_DELAY)

@@ -315,7 +315,7 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
         for row, col in expected_buys:
             row_y = (366, 650, 933)[row]
             center_x = ALLIANCE_SHOP_ITEM_COLUMNS[col]
-            click_y = row_y + ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET + ALLIANCE_SHOP_ITEM_CROP_SIZE + ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET
+            click_y = row_y + ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET
             expected_clicks.extend(
                 [
                     (center_x, click_y, SESSION, {"delay": ALLIANCE_SHOP_PURCHASE_DELAY}),
