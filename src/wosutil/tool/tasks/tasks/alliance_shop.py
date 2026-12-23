@@ -46,9 +46,11 @@ ALLIANCE_SHOP_SCROLL_DURATION_MS = 400
 ALLIANCE_SHOP_SCROLL_HOLD_END_MS = 400
 ALLIANCE_SHOP_SCROLL_DELAY = 1.0
 
-# Same-item crops from different scroll positions correlate above 0.98;
-# different gold quantities (10 vs 100) correlate up to ~0.95, so 0.96
-# separates them while tolerating the ±2 px alignment allowed here.
+# Same-item crops from different scroll positions can differ slightly from
+# subpixel rendering, so the comparison blurs both images 3x3 before matching.
+# Same-item crops correlate above 0.97 after blurring; different gold
+# quantities (10 vs 100) correlate up to ~0.95, so 0.96 separates them while
+# tolerating the ±2 px alignment allowed here.
 ALLIANCE_SHOP_DUPLICATE_THRESHOLD = 0.96
 ALLIANCE_SHOP_MATCH_PADDING = 2
 
@@ -161,10 +163,12 @@ def crop_alliance_shop_item(image_bgr, row_y, column_center):
 
 
 def _padded_match_score(item_bgr, template_bgr):
-    """Return the best normalized correlation allowing a ±2 px alignment shift."""
+    """Return the best blurred normalized correlation allowing a ±2 px shift."""
+    item_blurred = cv2.GaussianBlur(item_bgr, (3, 3), 0)
+    template_blurred = cv2.GaussianBlur(template_bgr, (3, 3), 0)
     padding = ALLIANCE_SHOP_MATCH_PADDING
-    padded = cv2.copyMakeBorder(item_bgr, padding, padding, padding, padding, cv2.BORDER_REPLICATE)
-    return float(cv2.matchTemplate(padded, template_bgr, cv2.TM_CCOEFF_NORMED).max())
+    padded = cv2.copyMakeBorder(item_blurred, padding, padding, padding, padding, cv2.BORDER_REPLICATE)
+    return float(cv2.matchTemplate(padded, template_blurred, cv2.TM_CCOEFF_NORMED).max())
 
 
 def _legacy_match_score(item_bgr, legacy_bgr):

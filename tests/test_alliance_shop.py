@@ -115,6 +115,7 @@ class TestAllianceShopImageHelpers(unittest.TestCase):
         self.assertTrue(is_alliance_shop_item_duplicate(item_b, templates))
         self.assertTrue(is_alliance_shop_item_duplicate(item_c, templates))
         self.assertTrue(is_alliance_shop_item_duplicate(np.roll(item_c, 1, axis=0), templates))
+        self.assertTrue(is_alliance_shop_item_duplicate(np.clip(item_c.astype(np.int16) + 8, 0, 255).astype(np.uint8), templates))
         self.assertFalse(is_alliance_shop_item_duplicate(_item_icon(13), templates))
 
     def test_parses_and_assigns_discounts_to_cells(self):
