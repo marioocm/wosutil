@@ -47,6 +47,12 @@ MYSTERY_SHOP_LEVEL_WIDGETS_20 = "widgets_20"
 MYSTERY_SHOP_LEVELS = (MYSTERY_SHOP_LEVEL_FREE, MYSTERY_SHOP_LEVEL_WIDGETS_50, MYSTERY_SHOP_LEVEL_WIDGETS_20)
 DEFAULT_MYSTERY_SHOP_LEVEL = MYSTERY_SHOP_LEVEL_FREE
 
+ALLIANCE_SHOP_DISCOUNT_ALL = "all"
+ALLIANCE_SHOP_DISCOUNT_GT40 = "gt40"
+ALLIANCE_SHOP_DISCOUNT_GT70 = "gt70"
+ALLIANCE_SHOP_DISCOUNTS = (ALLIANCE_SHOP_DISCOUNT_ALL, ALLIANCE_SHOP_DISCOUNT_GT40, ALLIANCE_SHOP_DISCOUNT_GT70)
+DEFAULT_ALLIANCE_SHOP_DISCOUNT = ALLIANCE_SHOP_DISCOUNT_ALL
+
 GATHER_RESOURCES = ("meat", "wood", "coal", "iron")
 DEFAULT_GATHER_RESOURCE = "meat"
 
@@ -134,6 +140,20 @@ def _normalize_task_priorities(value: object) -> dict[str, int]:
     return priorities
 
 
+def normalize_alliance_shop_discounts(value: object) -> dict[str, str]:
+    """Return valid template filename to Alliance Shop discount choice pairs."""
+    if not isinstance(value, dict):
+        return {}
+    discounts: dict[str, str] = {}
+    for template_name, choice in value.items():
+        if not isinstance(template_name, str) or not template_name.strip():
+            continue
+        if not isinstance(choice, str) or choice not in ALLIANCE_SHOP_DISCOUNTS:
+            continue
+        discounts[template_name] = choice
+    return discounts
+
+
 def _normalize_bear_trap_marches(value: object) -> list[int]:
     """Return six valid bear trap marches, keeping valid entries and padding from defaults."""
     if not isinstance(value, list):
@@ -166,6 +186,7 @@ class Preferences:
     gather_resource: str = DEFAULT_GATHER_RESOURCE
     intel_mode: str = DEFAULT_INTEL_MODE
     mystery_shop_level: str = DEFAULT_MYSTERY_SHOP_LEVEL
+    alliance_shop_discounts: dict[str, str] = field(default_factory=dict)
     debug_mode: bool = False
     remember_schedule: bool = True
     start_minimized: bool = True
@@ -193,6 +214,7 @@ class Preferences:
             gather_resource=cls.select_choice(raw.get("gather_resource"), GATHER_RESOURCES, DEFAULT_GATHER_RESOURCE),
             intel_mode=cls.select_choice(raw.get("intel_mode"), INTEL_MODES, DEFAULT_INTEL_MODE),
             mystery_shop_level=cls.select_choice(raw.get("mystery_shop_level"), MYSTERY_SHOP_LEVELS, DEFAULT_MYSTERY_SHOP_LEVEL),
+            alliance_shop_discounts=normalize_alliance_shop_discounts(raw.get("alliance_shop_discounts")),
             debug_mode=raw.get("debug_mode", False) is True,
             remember_schedule=raw.get("remember_schedule", True) is not False,
             start_minimized=raw.get("start_minimized", True) is not False,
@@ -501,6 +523,19 @@ def get_mystery_shop_level(preferences: dict[str, Any] | None = None) -> str:
         str: One of MYSTERY_SHOP_LEVELS.
     """
     return _load_model(preferences).mystery_shop_level
+
+
+def get_alliance_shop_discounts(preferences: dict[str, Any] | None = None) -> dict[str, str]:
+    """Get the per-template discount filter choices for the Alliance Shop.
+
+    Args:
+        preferences (dict, optional): Preferences data. If None, loads from disk.
+
+    Returns:
+        dict: Mapping of template filename to one of ``ALLIANCE_SHOP_DISCOUNTS``.
+            Templates without an entry default to ``all``.
+    """
+    return dict(_load_model(preferences).alliance_shop_discounts)
 
 
 def get_gather_resource(preferences: dict[str, Any] | None = None) -> str:

@@ -4,6 +4,9 @@ from dataclasses import dataclass
 
 from wosutil.config import EMULATOR_BLUESTACKS, EMULATOR_LDPLAYER, EMULATOR_MUMU, EMULATOR_WAYDROID
 from wosutil.preferences import (
+    ALLIANCE_SHOP_DISCOUNT_ALL,
+    ALLIANCE_SHOP_DISCOUNT_GT40,
+    ALLIANCE_SHOP_DISCOUNT_GT70,
     BEAR_RALLY_CALL_MARCH_MAX,
     BEAR_RALLY_CALL_MARCH_MIN,
     BEAR_TRAP_MARCH_MAX,
@@ -20,6 +23,7 @@ from wosutil.preferences import (
     MYSTERY_SHOP_LEVELS,
     Preferences,
     load_preferences,
+    normalize_alliance_shop_discounts,
     save_preferences,
 )
 from wosutil.tool.tasks.task_model import TaskSpec
@@ -56,6 +60,12 @@ GATHER_RESOURCE_LABELS = {resource: resource.title() for resource in GATHER_RESO
 INTEL_MODE_LABELS = {
     INTEL_MODE_CLASSIC: "Intel Classic (use Gina for beast)",
     INTEL_MODE_EXECUTE_ALL: "Intel Execute All",
+}
+
+ALLIANCE_SHOP_DISCOUNT_LABELS = {
+    ALLIANCE_SHOP_DISCOUNT_ALL: "All",
+    ALLIANCE_SHOP_DISCOUNT_GT40: ">40% discount",
+    ALLIANCE_SHOP_DISCOUNT_GT70: ">70% discount",
 }
 
 
@@ -99,6 +109,7 @@ def preferences_view(task_definitions: dict[str, TaskSpec]) -> dict:
         "gather_resource": preferences.gather_resource,
         "intel_mode": preferences.intel_mode,
         "mystery_shop_level": preferences.mystery_shop_level,
+        "alliance_shop_discounts": dict(preferences.alliance_shop_discounts),
         "debug_mode": preferences.effective_debug_mode(),
         "remember_schedule": preferences.remember_schedule,
         "start_minimized": preferences.start_minimized,
@@ -178,6 +189,9 @@ def apply_preferences(values: dict, task_definitions: dict[str, TaskSpec], log_m
     preferences["gather_resource"] = Preferences.select_choice(values.get("gather_resource"), GATHER_RESOURCES, current.gather_resource)
     preferences["intel_mode"] = Preferences.select_choice(values.get("intel_mode"), INTEL_MODES, current.intel_mode)
     preferences["mystery_shop_level"] = Preferences.select_choice(values.get("mystery_shop_level"), MYSTERY_SHOP_LEVELS, current.mystery_shop_level)
+    raw_alliance_discounts = values.get("alliance_shop_discounts")
+    if isinstance(raw_alliance_discounts, dict):
+        preferences["alliance_shop_discounts"] = normalize_alliance_shop_discounts(raw_alliance_discounts)
     preferences["debug_mode"] = bool(values.get("debug_mode", current.debug_mode))
     preferences["remember_schedule"] = bool(values.get("remember_schedule", current.remember_schedule))
     preferences["start_minimized"] = bool(values.get("start_minimized", current.start_minimized))

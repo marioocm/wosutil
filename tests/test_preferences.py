@@ -8,6 +8,10 @@ import unittest
 from unittest.mock import patch
 
 from wosutil.preferences import (
+    ALLIANCE_SHOP_DISCOUNT_ALL,
+    ALLIANCE_SHOP_DISCOUNT_GT40,
+    ALLIANCE_SHOP_DISCOUNT_GT70,
+    ALLIANCE_SHOP_DISCOUNTS,
     BEAR_TRAP_MARCH_COUNT,
     BEAR_TRAP_MARCH_MAX,
     BEAR_TRAP_MARCH_MIN,
@@ -20,6 +24,7 @@ from wosutil.preferences import (
     MYSTERY_SHOP_LEVELS,
     Preferences,
     PreferencesStore,
+    get_alliance_shop_discounts,
     get_bear_rally_call_march,
     get_bear_trap_marches,
     get_debug_mode,
@@ -36,6 +41,7 @@ from wosutil.preferences import (
     get_task_priorities,
     load_preferences,
     mark_requirements_reminder_seen,
+    normalize_alliance_shop_discounts,
     save_preferences,
 )
 from wosutil.tool.tasks.task_definitions import get_task_definitions
@@ -64,6 +70,7 @@ class TestPreferences(unittest.TestCase):
         self.assertEqual(get_bear_trap_marches({}), [2, 3, 4, 5, 6, 7])
         self.assertEqual(get_bear_rally_call_march({}), 1)
         self.assertEqual(get_mystery_shop_level({}), MYSTERY_SHOP_LEVEL_FREE)
+        self.assertEqual(get_alliance_shop_discounts({}), {})
         self.assertFalse(get_requirements_reminder_seen({}))
         self.assertTrue(get_remember_schedule({}))
 
@@ -209,6 +216,26 @@ class TestPreferences(unittest.TestCase):
         self.assertEqual(get_mystery_shop_level({"mystery_shop_level": "widgets_99"}), MYSTERY_SHOP_LEVEL_FREE)
         self.assertEqual(get_mystery_shop_level({"mystery_shop_level": 50}), MYSTERY_SHOP_LEVEL_FREE)
         self.assertEqual(get_mystery_shop_level({"mystery_shop_level": None}), MYSTERY_SHOP_LEVEL_FREE)
+
+    def test_alliance_shop_discounts_keep_valid_entries_and_skip_invalid_ones(self):
+        """Per-template discount choices are limited to the three supported modes."""
+        self.assertEqual(ALLIANCE_SHOP_DISCOUNTS, (ALLIANCE_SHOP_DISCOUNT_ALL, ALLIANCE_SHOP_DISCOUNT_GT40, ALLIANCE_SHOP_DISCOUNT_GT70))
+        raw = {
+            "speedup_training_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "pet_food.png": ALLIANCE_SHOP_DISCOUNT_GT40,
+            "vip_10.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+            "bad.png": "unknown",
+            "": ALLIANCE_SHOP_DISCOUNT_ALL,
+            123: ALLIANCE_SHOP_DISCOUNTS[0],
+        }
+        expected = {
+            "speedup_training_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "pet_food.png": ALLIANCE_SHOP_DISCOUNT_GT40,
+            "vip_10.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+        }
+        self.assertEqual(normalize_alliance_shop_discounts(raw), expected)
+        self.assertEqual(get_alliance_shop_discounts({"alliance_shop_discounts": raw}), expected)
+        self.assertEqual(normalize_alliance_shop_discounts(["speedup_training_1h.png"]), {})
 
     def test_save_and_load_roundtrip(self):
         """Saving preferences keeps the JSON content intact."""

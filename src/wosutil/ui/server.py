@@ -14,7 +14,9 @@ from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 from wosutil.app.actions import ActionResult
+from wosutil.app.alliance_shop import list_alliance_shop_templates, read_alliance_shop_template
 from wosutil.app.preferences import (
+    ALLIANCE_SHOP_DISCOUNT_LABELS,
     EMULATOR_LABELS,
     EMULATOR_PATH_FIELDS,
     GATHER_RESOURCE_LABELS,
@@ -23,6 +25,7 @@ from wosutil.app.preferences import (
 )
 from wosutil.app.templates import TemplateError, TemplateService
 from wosutil.preferences import (
+    ALLIANCE_SHOP_DISCOUNTS,
     BEAR_RALLY_CALL_MARCH_MAX,
     BEAR_RALLY_CALL_MARCH_MIN,
     BEAR_TRAP_MARCH_COUNT,
@@ -362,13 +365,16 @@ class AppServer:
                 "gather": GATHER_RESOURCE_LABELS,
                 "intel": INTEL_MODE_LABELS,
                 "mysteryShop": MYSTERY_SHOP_LEVEL_LABELS,
+                "allianceShopDiscount": ALLIANCE_SHOP_DISCOUNT_LABELS,
                 "pathFields": {code: [{"key": key, "label": label, "kind": kind} for key, label, kind in fields] for code, fields in EMULATOR_PATH_FIELDS.items()},
             },
             "options": {
                 "gather": list(GATHER_RESOURCES),
                 "intel": list(INTEL_MODES),
                 "mysteryShop": list(MYSTERY_SHOP_LEVELS),
+                "allianceShopDiscount": list(ALLIANCE_SHOP_DISCOUNTS),
             },
+            "allianceShopTemplates": list_alliance_shop_templates(),
             "bounds": {
                 "killBeastMarch": [KILL_BEAST_MARCH_MIN, KILL_BEAST_MARCH_MAX],
                 "bearTrapMarch": [BEAR_TRAP_MARCH_MIN, BEAR_TRAP_MARCH_MAX],
@@ -499,6 +505,18 @@ class _UiRequestHandler(BaseHTTPRequestHandler):
                 return
             self.app.touch()
             self._json(self.app.preferences_payload())
+            return
+
+        if path == "/api/alliance-shop/template":
+            if not self._authorized(query):
+                return
+            self.app.touch()
+            template_name = (query.get("name") or [""])[0]
+            data = read_alliance_shop_template(template_name)
+            if data is None:
+                self._json({"ok": False, "error": "Template not found."}, status=404)
+                return
+            self._send_bytes(data, "image/png", "no-store")
             return
 
         if path == "/api/template/state":
