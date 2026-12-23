@@ -10,16 +10,29 @@ import cv2
 import numpy as np
 
 from tests.helpers import make_session, start_patches
+from wosutil.preferences import (
+    ALLIANCE_SHOP_DISCOUNT_ALL,
+    ALLIANCE_SHOP_DISCOUNT_GT40,
+    ALLIANCE_SHOP_DISCOUNT_GT70,
+    ALLIANCE_SHOP_DISCOUNT_NONE,
+)
 from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.alliance_shop import (
     ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS,
+    ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET,
     ALLIANCE_SHOP_ITEM_COLUMNS,
     ALLIANCE_SHOP_ITEM_CROP_SIZE,
     ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET,
+    ALLIANCE_SHOP_PURCHASE_CONFIRM_COORDINATES,
+    ALLIANCE_SHOP_PURCHASE_DELAY,
+    ALLIANCE_SHOP_PURCHASE_SELECT_COORDINATES,
     ALLIANCE_SHOP_SCROLL_END,
     ALLIANCE_SHOP_SCROLL_START,
     _capture_alliance_shop_tab,
     _discount_for_cell,
+    _ensure_alliance_shop_screen,
+    _has_alliance_shop_tabs,
+    _should_buy_alliance_shop_item,
     capture_alliance_shop_items,
     crop_alliance_shop_item,
     detect_alliance_shop_item_rows,
@@ -134,6 +147,43 @@ class TestAllianceShopImageHelpers(unittest.TestCase):
         self.assertIsNone(_discount_for_cell(discounts, 366, 360))
         self.assertEqual(_discount_for_cell(discounts, 366, 580), 10)
 
+    def test_purchase_eligibility_by_choice_and_discount(self):
+        """All buys everything, > choices require strictly more discount, None skips."""
+        cases = [
+            (ALLIANCE_SHOP_DISCOUNT_ALL, 10, True),
+            (ALLIANCE_SHOP_DISCOUNT_ALL, None, True),
+            (ALLIANCE_SHOP_DISCOUNT_GT40, 50, True),
+            (ALLIANCE_SHOP_DISCOUNT_GT40, 40, False),
+            (ALLIANCE_SHOP_DISCOUNT_GT40, 39, False),
+            (ALLIANCE_SHOP_DISCOUNT_GT70, 80, True),
+            (ALLIANCE_SHOP_DISCOUNT_GT70, 70, False),
+            (ALLIANCE_SHOP_DISCOUNT_GT70, None, False),
+            (ALLIANCE_SHOP_DISCOUNT_NONE, 90, False),
+        ]
+        for choice, discount, expected in cases:
+            with self.subTest(choice=choice, discount=discount):
+                self.assertIs(_should_buy_alliance_shop_item(choice, discount), expected)
+
+    def test_alliance_shop_screen_requires_both_tab_labels(self):
+        """The shop screen is only confirmed when OCR finds Today and Week."""
+        session = make_session(0)
+        take_screenshot, delete_screenshot = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.alliance_shop.take_screenshot",
+            "wosutil.tool.tasks.tasks.alliance_shop.delete_temp_screenshot",
+        )
+        take_screenshot.return_value = "/tmp/shot.png"
+        with patch("wosutil.tool.tasks.tasks.alliance_shop.find_all_text_on_screen") as find_text:
+            find_text.side_effect = [[(1, 2, 3, 4)], [(1, 2, 3, 4)]]
+            self.assertTrue(_has_alliance_shop_tabs("/tmp/shot.png"))
+            self.assertEqual(find_text.call_args_list[0].args[1], "Today")
+            self.assertEqual(find_text.call_args_list[1].args[1], "Week")
+            find_text.side_effect = [[], [(1, 2, 3, 4)]]
+            self.assertFalse(_has_alliance_shop_tabs("/tmp/shot.png"))
+        with patch("wosutil.tool.tasks.tasks.alliance_shop._has_alliance_shop_tabs", return_value=True):
+            self.assertTrue(_ensure_alliance_shop_screen(session))
+        delete_screenshot.assert_called_once_with("/tmp/shot.png")
+
 
 class TestCaptureAllianceShopTab(unittest.TestCase):
     """Screenshot loop, scrolling, dedupe and legacy template upgrading."""
@@ -167,6 +217,8 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             "wosutil.tool.tasks.tasks.alliance_shop.scroll_screen",
             patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
             patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
+            patch("wosutil.tool.tasks.tasks.alliance_shop.load_preferences", return_value={}),
+            patch("wosutil.tool.tasks.tasks.alliance_shop.click_on_coordinates"),
         )
         take_screenshot.side_effect = [self.top_path, self.scrolled_path]
 
@@ -202,6 +254,8 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             "wosutil.tool.tasks.tasks.alliance_shop.scroll_screen",
             patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
             patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
+            patch("wosutil.tool.tasks.tasks.alliance_shop.load_preferences", return_value={}),
+            patch("wosutil.tool.tasks.tasks.alliance_shop.click_on_coordinates"),
         )
         take_screenshot.return_value = self.top_path
 
@@ -228,6 +282,8 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             "wosutil.tool.tasks.tasks.alliance_shop.scroll_screen",
             patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
             patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
+            patch("wosutil.tool.tasks.tasks.alliance_shop.load_preferences", return_value={}),
+            patch("wosutil.tool.tasks.tasks.alliance_shop.click_on_coordinates"),
         )
         take_screenshot.return_value = self.top_path
 
@@ -239,6 +295,49 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
         for path in renamed_files:
             self.assertEqual(cv2.imread(path).shape, (ALLIANCE_SHOP_ITEM_CROP_SIZE, ALLIANCE_SHOP_ITEM_CROP_SIZE, 3))
 
+    def test_buys_only_matching_discounts_and_clicks_below_icons(self):
+        """Known templates follow their defaults and each purchase uses the three fixed clicks."""
+        os.makedirs(self.templates_dir)
+        names = [
+            ["speedup_training_1h.png", "shield_2h.png", "vip_10.png"],
+            ["pet_food.png", "fragment_pack.png", "speedup_healing_1h.png"],
+            ["tp_random.png", "tp_advanced.png", "pet_chest.png"],
+        ]
+        discounts_by_row = [[80, 90, 10], [90, 10, 80], [90, 80, 10]]
+        discounts = []
+        expected_clicks = []
+        for row, row_y in enumerate((366, 650, 933)):
+            for col, center_x in enumerate(ALLIANCE_SHOP_ITEM_COLUMNS):
+                icon = self.top_icons[f"{row}{col}"]
+                cv2.imwrite(os.path.join(self.templates_dir, names[row][col]), icon[9:97, 8:96])
+                discounts.append((discounts_by_row[row][col], (center_x - 73 - 38, row_y - 47, 76, 60)))
+        expected_buys = [(0, 0), (0, 2), (1, 1), (1, 2), (2, 1), (2, 2)]
+        for row, col in expected_buys:
+            row_y = (366, 650, 933)[row]
+            center_x = ALLIANCE_SHOP_ITEM_COLUMNS[col]
+            click_y = row_y + ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET + ALLIANCE_SHOP_ITEM_CROP_SIZE + ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET
+            expected_clicks.extend(
+                [
+                    (center_x, click_y, SESSION, {"delay": ALLIANCE_SHOP_PURCHASE_DELAY}),
+                    (*ALLIANCE_SHOP_PURCHASE_SELECT_COORDINATES, SESSION, {"delay": ALLIANCE_SHOP_PURCHASE_DELAY}),
+                    (*ALLIANCE_SHOP_PURCHASE_CONFIRM_COORDINATES, SESSION, {"delay": ALLIANCE_SHOP_PURCHASE_DELAY}),
+                ]
+            )
+        take_screenshot, click_coords, *_ = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.alliance_shop.take_screenshot",
+            "wosutil.tool.tasks.tasks.alliance_shop.click_on_coordinates",
+            patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
+            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=discounts),
+            patch("wosutil.tool.tasks.tasks.alliance_shop.load_preferences", return_value={}),
+        )
+        take_screenshot.return_value = self.top_path
+
+        self.assertEqual(_capture_alliance_shop_tab(SESSION, "Week"), 0)
+
+        actual = [call.args[:3] + (call.kwargs,) for call in click_coords.call_args_list]
+        self.assertEqual(actual, expected_clicks)
+
 
 class TestCaptureAllianceShopTask(unittest.TestCase):
     """Task flow, tabs, failure handling and rescheduling."""
@@ -247,6 +346,7 @@ class TestCaptureAllianceShopTask(unittest.TestCase):
         """Patch the task boundaries."""
         (
             self.go_shop,
+            self.ensure_shop,
             self.click_text,
             self.capture_tab,
             self.midnight,
@@ -254,12 +354,14 @@ class TestCaptureAllianceShopTask(unittest.TestCase):
         ) = start_patches(
             self,
             "wosutil.tool.tasks.tasks.alliance_shop.go_alliance_shop",
+            "wosutil.tool.tasks.tasks.alliance_shop._ensure_alliance_shop_screen",
             "wosutil.tool.tasks.tasks.alliance_shop.click_on_text",
             "wosutil.tool.tasks.tasks.alliance_shop._capture_alliance_shop_tab",
             "wosutil.tool.tasks.tasks.alliance_shop.midnight_reschedule",
             "wosutil.tool.tasks.tasks.alliance_shop.press_android_back_button",
         )
         self.go_shop.return_value = True
+        self.ensure_shop.return_value = True
         self.click_text.return_value = True
         self.capture_tab.side_effect = [5, 2]
         self.midnight.return_value = 3600
@@ -270,6 +372,7 @@ class TestCaptureAllianceShopTask(unittest.TestCase):
 
         self.assertEqual(result, TaskResult(True, 3600))
         self.go_shop.assert_called_once_with(SESSION)
+        self.ensure_shop.assert_called_once_with(SESSION)
         self.assertEqual(
             self.click_text.call_args_list,
             [
@@ -298,8 +401,17 @@ class TestCaptureAllianceShopTask(unittest.TestCase):
         """When the alliance shop cannot be opened no tab is clicked."""
         self.go_shop.return_value = False
         self.assertEqual(capture_alliance_shop_items(SESSION), TaskResult(False, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS))
+        self.ensure_shop.assert_not_called()
         self.click_text.assert_not_called()
         self.back.assert_not_called()
+
+    def test_unconfirmed_shop_screen_aborts_before_tabs(self):
+        """If Today/Week are not visible after navigating, the task aborts."""
+        self.ensure_shop.return_value = False
+        self.assertEqual(capture_alliance_shop_items(SESSION), TaskResult(False, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS))
+        self.click_text.assert_not_called()
+        self.capture_tab.assert_not_called()
+        self.assertEqual(self.back.call_count, 2)
 
     def test_go_alliance_shop_opens_alliance_tab_and_clicks_shop_entry(self):
         """Navigation goes through the alliance tab and clicks the shop entry coordinate."""

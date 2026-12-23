@@ -259,7 +259,7 @@ class TestPreferences(unittest.TestCase):
             "vip_100.png": ALLIANCE_SHOP_DISCOUNT_ALL,
             "tp_advanced.png": ALLIANCE_SHOP_DISCOUNT_GT70,
             "tp_alliance.png": ALLIANCE_SHOP_DISCOUNT_GT70,
-            "tp_random.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "tp_random.png": ALLIANCE_SHOP_DISCOUNT_NONE,
             "tp_territory.png": ALLIANCE_SHOP_DISCOUNT_GT70,
             "speedup_construction_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
             "speedup_construction_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
@@ -271,6 +271,9 @@ class TestPreferences(unittest.TestCase):
             "shield_2h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
             "shield_8h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
             "shield_12h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "speedup_research_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "shield_future.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "tp_future.png": ALLIANCE_SHOP_DISCOUNT_GT70,
             "new_item.png": ALLIANCE_SHOP_DISCOUNT_ALL,
         }
         for name, choice in expected.items():

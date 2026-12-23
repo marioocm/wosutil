@@ -171,8 +171,8 @@ def get_task_definitions() -> dict[str, TaskSpec]:
         ),
         TaskSpec(
             id="capture_alliance_shop_items",
-            name="Capture Alliance Shop Items",
-            description="Experimental: visits the Alliance Shop, captures every new item icon from the Today and Week tabs into the templates folder, and reschedules to 00:00 UTC.",
+            name="Alliance Shop",
+            description="Buys Alliance Shop items matching the per-template discount preferences (all, >40%, >70%, none), captures missing templates, and reschedules to 00:00 UTC.",
             function=capture_alliance_shop_items,
             priority=21,
             reschedule_seconds=12 * 60 * 60,  # 12 hours

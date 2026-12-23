@@ -103,7 +103,7 @@ ALLIANCE_SHOP_TEMPLATE_DEFAULTS = {
     "vip_100.png": ALLIANCE_SHOP_DISCOUNT_ALL,
     "tp_advanced.png": ALLIANCE_SHOP_DISCOUNT_GT70,
     "tp_alliance.png": ALLIANCE_SHOP_DISCOUNT_GT70,
-    "tp_random.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "tp_random.png": ALLIANCE_SHOP_DISCOUNT_NONE,
     "tp_territory.png": ALLIANCE_SHOP_DISCOUNT_GT70,
     "speedup_construction_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
     "speedup_construction_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
@@ -213,7 +213,14 @@ def alliance_shop_template_options(template_name: str) -> tuple[str, ...]:
 
 def default_alliance_shop_discount(template_name: str) -> str:
     """Return the default discount choice for an Alliance Shop template filename."""
-    return ALLIANCE_SHOP_TEMPLATE_DEFAULTS.get(template_name.casefold(), DEFAULT_ALLIANCE_SHOP_DISCOUNT)
+    folded = template_name.casefold()
+    if folded in ALLIANCE_SHOP_TEMPLATE_DEFAULTS:
+        return ALLIANCE_SHOP_TEMPLATE_DEFAULTS[folded]
+    if folded.startswith("speedup_") or folded.startswith("tp_"):
+        return ALLIANCE_SHOP_DISCOUNT_GT70
+    if folded.startswith("shield_"):
+        return ALLIANCE_SHOP_DISCOUNT_NONE
+    return DEFAULT_ALLIANCE_SHOP_DISCOUNT
 
 
 def normalize_alliance_shop_discounts(value: object) -> dict[str, str]:
