@@ -265,14 +265,14 @@ class ServerTestCase(unittest.TestCase):
         self.assertEqual(
             payload["allianceShopTemplates"],
             [
-                {"name": "pet_food.png", "label": "pet_food"},
-                {"name": "speedup_training_1h.png", "label": "speedup_training_1h"},
+                {"name": "pet_food.png", "label": "pet_food", "options": ["all", "none"], "default": "none"},
+                {"name": "speedup_training_1h.png", "label": "speedup_training_1h", "options": ["all", "gt40", "gt70", "none"], "default": "gt70"},
             ],
         )
-        self.assertEqual(payload["options"]["allianceShopDiscount"], ["all", "gt40", "gt70"])
+        self.assertEqual(payload["options"]["allianceShopDiscount"], ["all", "gt40", "gt70", "none"])
         self.assertEqual(
             payload["labels"]["allianceShopDiscount"],
-            {"all": "All", "gt40": ">40% discount", "gt70": ">70% discount"},
+            {"all": "All", "gt40": ">40% discount", "gt70": ">70% discount", "none": "None"},
         )
 
         status, body, _headers = self._get("/api/alliance-shop/template?name=pet_food.png")

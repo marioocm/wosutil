@@ -29,12 +29,60 @@ class AllianceShopTemplateFilesTests(unittest.TestCase):
         os.makedirs(os.path.join(self.temp_dir, "folder.png"))
 
     def test_lists_png_templates_sorted_without_directories(self):
-        """Only PNG files are listed, sorted case-insensitively, with stem labels."""
+        """Unknown PNG files come after known ones with four choices and the all default."""
         self.assertEqual(
             list_alliance_shop_templates(self.temp_dir),
-            [{"name": "alpha.png", "label": "alpha"}, {"name": "zeta.png", "label": "zeta"}],
+            [
+                {"name": "alpha.png", "label": "alpha", "options": ["all", "gt40", "gt70", "none"], "default": "all"},
+                {"name": "zeta.png", "label": "zeta", "options": ["all", "gt40", "gt70", "none"], "default": "all"},
+            ],
         )
         self.assertEqual(list_alliance_shop_templates(os.path.join(self.temp_dir, "missing")), [])
+
+    def test_orders_templates_and_exposes_their_options_and_defaults(self):
+        """Known templates follow the UI order with their simple options and defaults."""
+        names = [
+            "shield_2h.png",
+            "chief_rename_card.png",
+            "speedup_training_1h.png",
+            "tp_random.png",
+            "vip_10.png",
+            "pet_food.png",
+            "pet_chest.png",
+            "mythic_shard.png",
+            "fragment_pack.png",
+            "transfer_pass.png",
+        ]
+        folder = os.path.join(self.temp_dir, "ordered")
+        os.makedirs(folder)
+        for name in names:
+            with open(os.path.join(folder, name), "wb") as file:
+                file.write(b"png")
+
+        templates = list_alliance_shop_templates(folder)
+
+        self.assertEqual(
+            [template["name"] for template in templates],
+            [
+                "transfer_pass.png",
+                "fragment_pack.png",
+                "mythic_shard.png",
+                "pet_chest.png",
+                "pet_food.png",
+                "vip_10.png",
+                "tp_random.png",
+                "speedup_training_1h.png",
+                "chief_rename_card.png",
+                "shield_2h.png",
+            ],
+        )
+        by_name = {template["name"]: template for template in templates}
+        self.assertEqual(by_name["pet_food.png"]["options"], ["all", "none"])
+        self.assertEqual(by_name["pet_food.png"]["default"], "none")
+        self.assertEqual(by_name["pet_chest.png"]["default"], "all")
+        self.assertEqual(by_name["speedup_training_1h.png"]["options"], ["all", "gt40", "gt70", "none"])
+        self.assertEqual(by_name["speedup_training_1h.png"]["default"], "gt70")
+        self.assertEqual(by_name["shield_2h.png"]["default"], "none")
 
     def test_reads_only_plain_png_filenames_inside_the_folder(self):
         """Valid filenames resolve, while missing files and path traversal are rejected."""

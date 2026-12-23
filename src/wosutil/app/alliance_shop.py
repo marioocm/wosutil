@@ -3,21 +3,37 @@
 import os
 
 from wosutil.config import ALLIANCE_SHOP_TEMPLATES_DIR
+from wosutil.preferences import (
+    ALLIANCE_SHOP_TEMPLATE_ORDER,
+    alliance_shop_template_options,
+    default_alliance_shop_discount,
+)
+
+_TEMPLATE_ORDER_INDEX = {name.casefold(): index for index, name in enumerate(ALLIANCE_SHOP_TEMPLATE_ORDER)}
 
 
-def list_alliance_shop_templates(directory: str | None = None) -> list[dict[str, str]]:
-    """Return the PNG templates in the Alliance Shop folder sorted by filename.
+def _template_sort_key(name: str) -> tuple[int, int, str]:
+    """Sort known templates in the configured UI order and unknown ones after."""
+    folded = name.casefold()
+    if folded in _TEMPLATE_ORDER_INDEX:
+        return (0, _TEMPLATE_ORDER_INDEX[folded], folded)
+    return (1, 0, folded)
+
+
+def list_alliance_shop_templates(directory: str | None = None) -> list[dict]:
+    """Return the PNG templates in the Alliance Shop folder in display order.
 
     Args:
         directory (str, optional): Templates folder. Uses the configured
             Alliance Shop folder when omitted.
 
     Returns:
-        list: Dictionaries with ``name`` (filename) and ``label`` (stem).
+        list: Dictionaries with ``name``, ``label``, allowed ``options`` and
+            the template's ``default`` discount choice.
     """
     folder = directory if directory is not None else ALLIANCE_SHOP_TEMPLATES_DIR
     try:
-        names = sorted(os.listdir(folder), key=str.casefold)
+        names = sorted(os.listdir(folder), key=_template_sort_key)
     except OSError:
         return []
     templates = []
@@ -25,7 +41,14 @@ def list_alliance_shop_templates(directory: str | None = None) -> list[dict[str,
         if not name.lower().endswith(".png"):
             continue
         if os.path.isfile(os.path.join(folder, name)):
-            templates.append({"name": name, "label": os.path.splitext(name)[0]})
+            templates.append(
+                {
+                    "name": name,
+                    "label": os.path.splitext(name)[0],
+                    "options": list(alliance_shop_template_options(name)),
+                    "default": default_alliance_shop_discount(name),
+                }
+            )
     return templates
 
 

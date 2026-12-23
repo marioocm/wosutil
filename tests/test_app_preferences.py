@@ -105,11 +105,11 @@ class ApplyPreferencesTests(unittest.TestCase):
     def test_view_exposes_alliance_shop_discounts(self):
         """The preferences view includes the per-template discount choices."""
         with (
-            patch("wosutil.app.preferences.load_preferences", return_value={"alliance_shop_discounts": {"pet_food.png": "gt70"}}),
+            patch("wosutil.app.preferences.load_preferences", return_value={"alliance_shop_discounts": {"pet_food.png": "none"}}),
             patch("wosutil.preferences.PREFERENCES_FILE", "missing-preferences.json"),
         ):
             view = preferences_view(TASKS)
-        self.assertEqual(view["alliance_shop_discounts"], {"pet_food.png": "gt70"})
+        self.assertEqual(view["alliance_shop_discounts"], {"pet_food.png": "none"})
 
     def test_alliance_shop_discounts_are_saved_and_preserved_when_omitted(self):
         """Discount choices are normalized on save and kept when a partial payload omits them."""

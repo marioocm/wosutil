@@ -50,8 +50,72 @@ DEFAULT_MYSTERY_SHOP_LEVEL = MYSTERY_SHOP_LEVEL_FREE
 ALLIANCE_SHOP_DISCOUNT_ALL = "all"
 ALLIANCE_SHOP_DISCOUNT_GT40 = "gt40"
 ALLIANCE_SHOP_DISCOUNT_GT70 = "gt70"
-ALLIANCE_SHOP_DISCOUNTS = (ALLIANCE_SHOP_DISCOUNT_ALL, ALLIANCE_SHOP_DISCOUNT_GT40, ALLIANCE_SHOP_DISCOUNT_GT70)
+ALLIANCE_SHOP_DISCOUNT_NONE = "none"
+ALLIANCE_SHOP_DISCOUNTS = (
+    ALLIANCE_SHOP_DISCOUNT_ALL,
+    ALLIANCE_SHOP_DISCOUNT_GT40,
+    ALLIANCE_SHOP_DISCOUNT_GT70,
+    ALLIANCE_SHOP_DISCOUNT_NONE,
+)
 DEFAULT_ALLIANCE_SHOP_DISCOUNT = ALLIANCE_SHOP_DISCOUNT_ALL
+
+ALLIANCE_SHOP_TEMPLATE_ORDER = (
+    "transfer_pass.png",
+    "fragment_pack.png",
+    "mythic_shard.png",
+    "pet_chest.png",
+    "pet_food.png",
+    "vip_10.png",
+    "vip_100.png",
+    "tp_advanced.png",
+    "tp_alliance.png",
+    "tp_random.png",
+    "tp_territory.png",
+    "speedup_construction_1h.png",
+    "speedup_construction_5m.png",
+    "speedup_healing_1h.png",
+    "speedup_healing_5m.png",
+    "speedup_training_1h.png",
+    "speedup_training_5m.png",
+    "chief_rename_card.png",
+    "shield_2h.png",
+    "shield_8h.png",
+    "shield_12h.png",
+)
+
+ALLIANCE_SHOP_SIMPLE_DISCOUNTS = (ALLIANCE_SHOP_DISCOUNT_ALL, ALLIANCE_SHOP_DISCOUNT_NONE)
+ALLIANCE_SHOP_SIMPLE_TEMPLATES = frozenset(
+    {
+        "transfer_pass.png",
+        "fragment_pack.png",
+        "mythic_shard.png",
+        "pet_chest.png",
+        "pet_food.png",
+    }
+)
+ALLIANCE_SHOP_TEMPLATE_DEFAULTS = {
+    "transfer_pass.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+    "fragment_pack.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+    "mythic_shard.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+    "pet_chest.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+    "pet_food.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+    "vip_10.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+    "vip_100.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+    "tp_advanced.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "tp_alliance.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "tp_random.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "tp_territory.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "speedup_construction_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "speedup_construction_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "speedup_healing_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "speedup_healing_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "speedup_training_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "speedup_training_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "chief_rename_card.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+    "shield_2h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+    "shield_8h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+    "shield_12h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+}
 
 GATHER_RESOURCES = ("meat", "wood", "coal", "iron")
 DEFAULT_GATHER_RESOURCE = "meat"
@@ -140,6 +204,18 @@ def _normalize_task_priorities(value: object) -> dict[str, int]:
     return priorities
 
 
+def alliance_shop_template_options(template_name: str) -> tuple[str, ...]:
+    """Return the discount choices allowed for an Alliance Shop template filename."""
+    if template_name.casefold() in ALLIANCE_SHOP_SIMPLE_TEMPLATES:
+        return ALLIANCE_SHOP_SIMPLE_DISCOUNTS
+    return ALLIANCE_SHOP_DISCOUNTS
+
+
+def default_alliance_shop_discount(template_name: str) -> str:
+    """Return the default discount choice for an Alliance Shop template filename."""
+    return ALLIANCE_SHOP_TEMPLATE_DEFAULTS.get(template_name.casefold(), DEFAULT_ALLIANCE_SHOP_DISCOUNT)
+
+
 def normalize_alliance_shop_discounts(value: object) -> dict[str, str]:
     """Return valid template filename to Alliance Shop discount choice pairs."""
     if not isinstance(value, dict):
@@ -149,6 +225,8 @@ def normalize_alliance_shop_discounts(value: object) -> dict[str, str]:
         if not isinstance(template_name, str) or not template_name.strip():
             continue
         if not isinstance(choice, str) or choice not in ALLIANCE_SHOP_DISCOUNTS:
+            continue
+        if choice not in alliance_shop_template_options(template_name):
             continue
         discounts[template_name] = choice
     return discounts
@@ -536,6 +614,23 @@ def get_alliance_shop_discounts(preferences: dict[str, Any] | None = None) -> di
             Templates without an entry default to ``all``.
     """
     return dict(_load_model(preferences).alliance_shop_discounts)
+
+
+def get_alliance_shop_discount(template_name: str, preferences: dict[str, Any] | None = None) -> str:
+    """Get the effective discount choice for one Alliance Shop template.
+
+    Args:
+        template_name (str): Template filename, e.g. ``pet_food.png``.
+        preferences (dict, optional): Preferences data. If None, loads from disk.
+
+    Returns:
+        str: Stored choice when valid for the template, otherwise its default.
+    """
+    stored = _load_model(preferences).alliance_shop_discounts.get(template_name)
+    options = alliance_shop_template_options(template_name)
+    if stored in options:
+        return stored
+    return default_alliance_shop_discount(template_name)
 
 
 def get_gather_resource(preferences: dict[str, Any] | None = None) -> str:
