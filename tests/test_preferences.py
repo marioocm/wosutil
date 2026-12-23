@@ -379,6 +379,7 @@ class TestTaskDefinitionsPriorities(unittest.TestCase):
         self.assertEqual(task_defs["claim_triumph"].priority, 18)
         self.assertEqual(task_defs["claim_nomadic_shop_rss_and_vip"].priority, 19)
         self.assertEqual(task_defs["claim_mystery_shop"].priority, 20)
+        self.assertEqual(task_defs["capture_alliance_shop_items"].priority, 21)
 
     def test_stale_priority_ids_ignored(self):
         """Priorities for unknown task IDs are ignored."""

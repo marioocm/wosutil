@@ -190,6 +190,21 @@ def go_alliance_tab(session):
     return True
 
 
+def go_alliance_shop(session):
+    """Navigates to the alliance shop through the alliance tab.
+
+    Args:
+        session (InstanceSession): Instance session.
+
+    Returns:
+        bool: True if the alliance tab was reached and the shop was opened, False otherwise.
+    """
+    if not go_alliance_tab(session):
+        return False
+    click_on_coordinates(196, 934, session, delay=1.5)
+    return True
+
+
 def go_cityworld(session):
     """Navigates to the city world by clicking on the world button and waiting for it to open.
 
