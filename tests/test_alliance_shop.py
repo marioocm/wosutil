@@ -14,6 +14,10 @@ from wosutil.tool.tasks.task_model import TaskResult
 from wosutil.tool.tasks.tasks.alliance_shop import (
     ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS,
     ALLIANCE_SHOP_ITEM_COLUMNS,
+    ALLIANCE_SHOP_ITEM_CROP_SIZE,
+    ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET,
+    ALLIANCE_SHOP_SCROLL_END,
+    ALLIANCE_SHOP_SCROLL_START,
     _capture_alliance_shop_tab,
     _discount_for_cell,
     capture_alliance_shop_items,
@@ -44,8 +48,9 @@ def _write_shop_screenshot(path, rows):
     for row_y, column_index, icon in rows:
         left = ALLIANCE_SHOP_ITEM_COLUMNS[column_index] - ICON_LEFT_MARGIN
         image[row_y : row_y + ICON_HEIGHT, left : left + ICON_WIDTH] = icon
-    self_ok = cv2.imwrite(path, image)
-    assert self_ok
+    written = cv2.imwrite(path, image)
+    assert written
+    return image
 
 
 class TestAllianceShopImageHelpers(unittest.TestCase):
@@ -72,36 +77,45 @@ class TestAllianceShopImageHelpers(unittest.TestCase):
 
         self.assertEqual(detect_alliance_shop_item_rows(image), [366, 650, 933])
 
-    def test_crop_excludes_left_badge_strip(self):
-        """The crop keeps the icon area to the right of the discount badge."""
+    def test_crop_is_centered_square_without_border_or_badge(self):
+        """The crop is an 88x88 square centered inside the icon box, excluding badge and frame."""
         image = np.full((1280, 720, 3), CARD_BACKGROUND_BGR, dtype=np.uint8)
         icon = _item_icon(1)
-        left = ALLIANCE_SHOP_ITEM_COLUMNS[0] - ICON_LEFT_MARGIN
+        center_x = ALLIANCE_SHOP_ITEM_COLUMNS[0]
+        left = center_x - ICON_LEFT_MARGIN
         image[366 : 366 + ICON_HEIGHT, left : left + ICON_WIDTH] = icon
 
-        crop = crop_alliance_shop_item(image, 366, ALLIANCE_SHOP_ITEM_COLUMNS[0])
+        crop = crop_alliance_shop_item(image, 366, center_x)
 
-        self.assertEqual(crop.shape, (ICON_HEIGHT, 88, 3))
-        np.testing.assert_array_equal(crop, icon[:, 16:])
+        size = ALLIANCE_SHOP_ITEM_CROP_SIZE
+        self.assertEqual(crop.shape, (size, size, 3))
+        # Crop starts 8 px inside the synthetic icon box (center - 44 vs center - 52)
+        # and 9 px below the detected row top.
+        np.testing.assert_array_equal(crop, icon[ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET : ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET + size, 8 : 8 + size])
 
-    def test_dedupe_matches_saved_and_slightly_shifted_items_only(self):
-        """Saved crops match themselves and 1 px shifts while a new icon does not."""
+    def test_loads_renamed_templates_and_numbers_new_files_without_overwriting(self):
+        """Renamed PNGs are loaded and kept, and new templates continue the numeric sequence."""
         directory = os.path.join(self.temp_dir, "alliance_shop")
+        os.makedirs(directory)
         item_a = _item_icon(10)
         item_b = _item_icon(11)
         item_c = _item_icon(12)
+        renamed_path = os.path.join(directory, "speedup_training_1h.png")
+        cv2.imwrite(renamed_path, item_a)
+        existing_numeric = os.path.join(directory, "alliance_shop_item_001.png")
+        cv2.imwrite(existing_numeric, item_b)
 
-        saved_a = save_alliance_shop_item(item_a, directory)
-        saved_b = save_alliance_shop_item(item_b, directory)
+        saved = save_alliance_shop_item(item_c, directory)
 
-        self.assertTrue(saved_a.endswith("alliance_shop_item_001.png"))
-        self.assertTrue(saved_b.endswith("alliance_shop_item_002.png"))
+        self.assertTrue(saved.endswith("alliance_shop_item_002.png"))
+        self.assertEqual(sorted(os.listdir(directory)), ["alliance_shop_item_001.png", "alliance_shop_item_002.png", "speedup_training_1h.png"])
         templates = load_alliance_shop_item_templates(directory)
-        self.assertEqual(len(templates), 2)
+        self.assertEqual([os.path.basename(path) for path, _ in templates], ["alliance_shop_item_001.png", "alliance_shop_item_002.png", "speedup_training_1h.png"])
         self.assertTrue(is_alliance_shop_item_duplicate(item_a, templates))
         self.assertTrue(is_alliance_shop_item_duplicate(item_b, templates))
-        self.assertTrue(is_alliance_shop_item_duplicate(np.roll(item_b, 1, axis=0), templates))
-        self.assertFalse(is_alliance_shop_item_duplicate(item_c, templates))
+        self.assertTrue(is_alliance_shop_item_duplicate(item_c, templates))
+        self.assertTrue(is_alliance_shop_item_duplicate(np.roll(item_c, 1, axis=0), templates))
+        self.assertFalse(is_alliance_shop_item_duplicate(_item_icon(13), templates))
 
     def test_parses_and_assigns_discounts_to_cells(self):
         """Discount OCR lines are parsed and mapped to the card under each badge."""
@@ -115,13 +129,13 @@ class TestAllianceShopImageHelpers(unittest.TestCase):
         discounts = parse_alliance_shop_discounts(lines)
 
         self.assertEqual([percent for percent, _ in discounts], [50, 10])
-        self.assertEqual(_discount_for_cell(discounts, 366, 140), 50)
+        self.assertEqual(_discount_for_cell(discounts, 366, 139), 50)
         self.assertIsNone(_discount_for_cell(discounts, 366, 360))
         self.assertEqual(_discount_for_cell(discounts, 366, 580), 10)
 
 
 class TestCaptureAllianceShopTab(unittest.TestCase):
-    """Screenshot loop, scrolling and persistence across runs."""
+    """Screenshot loop, scrolling, dedupe and legacy template upgrading."""
 
     def setUp(self):
         """Create screenshots of a 3-row grid and its scrolled state."""
@@ -129,24 +143,22 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.temp_dir, True)
         self.templates_dir = os.path.join(self.temp_dir, "alliance_shop")
 
-        top_icons = {f"{row}{col}": _item_icon(100 + row * 3 + col) for row in range(3) for col in range(3)}
+        self.top_icons = {f"{row}{col}": _item_icon(100 + row * 3 + col) for row in range(3) for col in range(3)}
         new_icons = [_item_icon(200 + col) for col in range(3)]
 
-        top_path = os.path.join(self.temp_dir, "top.png")
-        scrolled_path = os.path.join(self.temp_dir, "scrolled.png")
-        _write_shop_screenshot(
-            top_path,
-            [(row_y, col, top_icons[f"{row}{col}"]) for row, row_y in enumerate((366, 650, 933)) for col in range(3)],
+        self.top_path = os.path.join(self.temp_dir, "top.png")
+        self.scrolled_path = os.path.join(self.temp_dir, "scrolled.png")
+        self.top_image = _write_shop_screenshot(
+            self.top_path,
+            [(row_y, col, self.top_icons[f"{row}{col}"]) for row, row_y in enumerate((366, 650, 933)) for col in range(3)],
         )
         _write_shop_screenshot(
-            scrolled_path,
-            [(401, col, top_icons[f"1{col}"]) for col in range(3)] + [(685, col, top_icons[f"2{col}"]) for col in range(3)] + [(968, col, new_icons[col]) for col in range(3)],
+            self.scrolled_path,
+            [(401, col, self.top_icons[f"1{col}"]) for col in range(3)] + [(685, col, self.top_icons[f"2{col}"]) for col in range(3)] + [(968, col, new_icons[col]) for col in range(3)],
         )
-        self.top_path = top_path
-        self.scrolled_path = scrolled_path
 
-    def test_scrolls_captures_new_items_and_skips_duplicates(self):
-        """Takes top and scrolled shots, saves 12 unique icons and stops when rows repeat."""
+    def test_today_does_one_long_scroll_and_saves_new_items_only(self):
+        """Today takes top and scrolled shots with one long swipe, saving 12 icons and skipping duplicates."""
         take_screenshot, delete_screenshot, scroll_screen, *_ = start_patches(
             self,
             "wosutil.tool.tasks.tasks.alliance_shop.take_screenshot",
@@ -155,7 +167,7 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
             patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
         )
-        take_screenshot.side_effect = [self.top_path, self.scrolled_path, self.scrolled_path]
+        take_screenshot.side_effect = [self.top_path, self.scrolled_path]
 
         saved = _capture_alliance_shop_tab(SESSION, "Today")
 
@@ -164,13 +176,67 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
         self.assertEqual(len(files), 12)
         self.assertEqual(files[0], "alliance_shop_item_001.png")
         self.assertEqual(files[-1], "alliance_shop_item_012.png")
-        self.assertEqual(scroll_screen.call_count, 2)
-        self.assertEqual(delete_screenshot.call_count, 3)
+        scroll_screen.assert_called_once_with(
+            ALLIANCE_SHOP_SCROLL_START[0],
+            ALLIANCE_SHOP_SCROLL_START[1],
+            ALLIANCE_SHOP_SCROLL_END[0],
+            ALLIANCE_SHOP_SCROLL_END[1],
+            400,
+            SESSION,
+            hold_end_ms=400,
+            delay=1.0,
+        )
+        self.assertEqual(delete_screenshot.call_count, 2)
 
         # A second run against the same screenshots saves nothing new.
-        take_screenshot.side_effect = [self.top_path, self.scrolled_path, self.scrolled_path]
+        take_screenshot.side_effect = [self.top_path, self.scrolled_path]
         self.assertEqual(_capture_alliance_shop_tab(SESSION, "Today"), 0)
         self.assertEqual(len(os.listdir(self.templates_dir)), 12)
+
+    def test_week_does_not_scroll(self):
+        """Week fits all 9 items on screen, so it takes one screenshot and never scrolls."""
+        take_screenshot, scroll_screen, *_ = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.alliance_shop.take_screenshot",
+            "wosutil.tool.tasks.tasks.alliance_shop.scroll_screen",
+            patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
+            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
+        )
+        take_screenshot.return_value = self.top_path
+
+        self.assertEqual(_capture_alliance_shop_tab(SESSION, "Week"), 9)
+        take_screenshot.assert_called_once_with(SESSION)
+        scroll_screen.assert_not_called()
+
+    def test_upgrades_legacy_renamed_templates_in_place(self):
+        """Old 88x110 crops with custom names are recognized and replaced keeping their filenames."""
+        os.makedirs(self.templates_dir)
+        renamed_files = []
+        for row, row_y in enumerate((366, 650, 933)):
+            for col in range(len(ALLIANCE_SHOP_ITEM_COLUMNS)):
+                # Legacy crop: x = old center (140/360/580) - 36, y = row top, 88x110.
+                old_center = (140, 360, 580)[col]
+                legacy = self.top_image[row_y : row_y + 110, old_center - 36 : old_center - 36 + 88]
+                path = os.path.join(self.templates_dir, f"renamed_{row}_{col}.png")
+                cv2.imwrite(path, legacy)
+                renamed_files.append(path)
+
+        take_screenshot, scroll_screen, *_ = start_patches(
+            self,
+            "wosutil.tool.tasks.tasks.alliance_shop.take_screenshot",
+            "wosutil.tool.tasks.tasks.alliance_shop.scroll_screen",
+            patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
+            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
+        )
+        take_screenshot.return_value = self.top_path
+
+        saved = _capture_alliance_shop_tab(SESSION, "Week")
+
+        self.assertEqual(saved, 0)
+        scroll_screen.assert_not_called()
+        self.assertEqual(sorted(os.listdir(self.templates_dir)), sorted(os.path.basename(path) for path in renamed_files))
+        for path in renamed_files:
+            self.assertEqual(cv2.imread(path).shape, (ALLIANCE_SHOP_ITEM_CROP_SIZE, ALLIANCE_SHOP_ITEM_CROP_SIZE, 3))
 
 
 class TestCaptureAllianceShopTask(unittest.TestCase):
@@ -181,7 +247,6 @@ class TestCaptureAllianceShopTask(unittest.TestCase):
         (
             self.go_shop,
             self.click_text,
-            self.scroll_top,
             self.capture_tab,
             self.midnight,
             self.back,
@@ -189,7 +254,6 @@ class TestCaptureAllianceShopTask(unittest.TestCase):
             self,
             "wosutil.tool.tasks.tasks.alliance_shop.go_alliance_shop",
             "wosutil.tool.tasks.tasks.alliance_shop.click_on_text",
-            "wosutil.tool.tasks.tasks.alliance_shop._scroll_alliance_shop_to_top",
             "wosutil.tool.tasks.tasks.alliance_shop._capture_alliance_shop_tab",
             "wosutil.tool.tasks.tasks.alliance_shop.midnight_reschedule",
             "wosutil.tool.tasks.tasks.alliance_shop.press_android_back_button",
@@ -213,7 +277,6 @@ class TestCaptureAllianceShopTask(unittest.TestCase):
             ],
         )
         self.assertEqual(self.capture_tab.call_args_list, [call(SESSION, "Today"), call(SESSION, "Week")])
-        self.assertEqual(self.scroll_top.call_count, 2)
         self.midnight.assert_called_once_with(SESSION, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS)
         self.assertEqual(self.back.call_count, 2)
 

@@ -22,40 +22,44 @@ from wosutil.utils import ensure_directory_exists, get_roi, log_message
 ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS = 12 * 60 * 60
 ALLIANCE_SHOP_TABS = ("Today", "Week")
 
-# Item grid geometry at 720x1280: three columns of 104x110 icon boxes whose
-# centers sit at x=140/360/580. The crop drops the leftmost 16 px of the icon
-# box because the discount badge is drawn over its top-left corner; keeping
-# the badge out of the template lets the same item match with any discount.
-ALLIANCE_SHOP_ITEM_COLUMNS = (140, 360, 580)
-ALLIANCE_SHOP_ITEM_CROP_LEFT_OFFSET = -36
-ALLIANCE_SHOP_ITEM_CROP_WIDTH = 88
-ALLIANCE_SHOP_ITEM_HEIGHT = 110
+# Item grid geometry at 720x1280: three columns whose icon box centers sit at
+# x=139/360/580. Each template is an 88x88 square centered inside the rounded
+# icon frame (no border or discount badge): left = center - 44, top = icon row
+# top + 9. That keeps every icon glyph and the quantity text inside the square
+# while leaving the frame and badge out, which also makes the image suitable
+# for the UI item picker.
+ALLIANCE_SHOP_ITEM_COLUMNS = (139, 360, 580)
+ALLIANCE_SHOP_ITEM_CROP_SIZE = 88
+ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET = 9
 ALLIANCE_SHOP_COLUMN_BAND_RADIUS = 35
 ALLIANCE_SHOP_FOREGROUND_FRACTION = 0.85
 ALLIANCE_SHOP_ICON_MIN_RUN = 104
 ALLIANCE_SHOP_ICON_MAX_RUN = 116
 ALLIANCE_SHOP_ROW_ALIGN_TOLERANCE = 2
 
-# Scrolling the 4-row Today list needs one move; the loop scrolls until the
-# visible rows stop changing, so the cap is only a safety bound.
-ALLIANCE_SHOP_MAX_SCROLLS = 8
+# Today shows 3 rows and has a hidden 4th row at the bottom; one long swipe
+# reaches it. Week shows all 9 items at once and never scrolls.
+ALLIANCE_SHOP_TAB_SCROLL_COUNTS = {"Today": 1, "Week": 0}
 ALLIANCE_SHOP_SCROLL_START = (360, 900)
-ALLIANCE_SHOP_SCROLL_END = (360, 650)
-ALLIANCE_SHOP_SCROLL_DURATION_MS = 500
-ALLIANCE_SHOP_SCROLL_HOLD_END_MS = 500
+ALLIANCE_SHOP_SCROLL_END = (360, 450)
+ALLIANCE_SHOP_SCROLL_DURATION_MS = 400
+ALLIANCE_SHOP_SCROLL_HOLD_END_MS = 400
 ALLIANCE_SHOP_SCROLL_DELAY = 1.0
-ALLIANCE_SHOP_TOP_SCROLL_START = (360, 450)
-ALLIANCE_SHOP_TOP_SCROLL_END = (360, 1000)
-ALLIANCE_SHOP_TOP_SCROLL_DURATION_MS = 400
-ALLIANCE_SHOP_TOP_SCROLL_HOLD_END_MS = 300
-ALLIANCE_SHOP_TOP_SCROLL_DELAY = 0.5
-ALLIANCE_SHOP_TOP_SCROLL_ATTEMPTS = 2
 
 # Same-item crops from different scroll positions correlate above 0.98;
 # different gold quantities (10 vs 100) correlate up to ~0.95, so 0.96
 # separates them while tolerating the ±2 px alignment allowed here.
 ALLIANCE_SHOP_DUPLICATE_THRESHOLD = 0.96
 ALLIANCE_SHOP_MATCH_PADDING = 2
+
+# Templates saved before the square crop fix were 88x110 rectangles that cut
+# 16 px from the icon's left side. They are compared on their overlapping core
+# (new crop columns 10..87 against the legacy image) with a slightly lower
+# threshold so renamed legacy files are recognized and upgraded in place
+# without losing their names.
+ALLIANCE_SHOP_LEGACY_TEMPLATE_SHAPE = (110, 88, 3)
+ALLIANCE_SHOP_LEGACY_CORE_LEFT = 10
+ALLIANCE_SHOP_LEGACY_DUPLICATE_THRESHOLD = 0.94
 
 # Discount badge text box geometry relative to the item icon (center x and
 # top y), and tolerances to assign each OCR badge to its card.
@@ -140,7 +144,7 @@ def detect_alliance_shop_item_rows(image_bgr):
 
 
 def crop_alliance_shop_item(image_bgr, row_y, column_center):
-    """Crop one item icon from the screenshot without its discount badge.
+    """Crop one item icon as a centered square without border or badge.
 
     Args:
         image_bgr (np.ndarray): Screenshot in BGR format.
@@ -148,49 +152,90 @@ def crop_alliance_shop_item(image_bgr, row_y, column_center):
         column_center (int): Icon column center x coordinate.
 
     Returns:
-        np.ndarray: Cropped icon image (88x110 px, BGR).
+        np.ndarray: Centered 88x88 px icon image (BGR).
     """
-    left = column_center + ALLIANCE_SHOP_ITEM_CROP_LEFT_OFFSET
-    return image_bgr[row_y : row_y + ALLIANCE_SHOP_ITEM_HEIGHT, left : left + ALLIANCE_SHOP_ITEM_CROP_WIDTH].copy()
+    size = ALLIANCE_SHOP_ITEM_CROP_SIZE
+    left = column_center - size // 2
+    top = row_y + ALLIANCE_SHOP_ITEM_CROP_TOP_OFFSET
+    return image_bgr[top : top + size, left : left + size].copy()
 
 
-def is_alliance_shop_item_duplicate(item_bgr, existing_items, threshold=ALLIANCE_SHOP_DUPLICATE_THRESHOLD):
+def _padded_match_score(item_bgr, template_bgr):
+    """Return the best normalized correlation allowing a ±2 px alignment shift."""
+    padding = ALLIANCE_SHOP_MATCH_PADDING
+    padded = cv2.copyMakeBorder(item_bgr, padding, padding, padding, padding, cv2.BORDER_REPLICATE)
+    return float(cv2.matchTemplate(padded, template_bgr, cv2.TM_CCOEFF_NORMED).max())
+
+
+def _legacy_match_score(item_bgr, legacy_bgr):
+    """Return the correlation of a new crop's core inside a legacy 88x110 crop."""
+    core = item_bgr[:, ALLIANCE_SHOP_LEGACY_CORE_LEFT:]
+    if core.size == 0 or core.shape[0] > legacy_bgr.shape[0] or core.shape[1] > legacy_bgr.shape[1]:
+        return 0.0
+    return float(cv2.matchTemplate(legacy_bgr, core, cv2.TM_CCOEFF_NORMED).max())
+
+
+def find_matching_alliance_shop_item(item_bgr, existing_templates):
+    """Find the best matching stored template for a captured item crop.
+
+    New-format square templates are compared with a padded match. Legacy
+    88x110 templates are compared on the core region both crops share.
+
+    Args:
+        item_bgr (np.ndarray): New 88x88 item crop in BGR format.
+        existing_templates (list): (path, image) pairs loaded from the
+            Alliance Shop templates folder.
+
+    Returns:
+        tuple or None: (index, path, image, score) for the best template above
+            its format's threshold, or None when nothing matches.
+    """
+    if item_bgr is None or item_bgr.size == 0:
+        return None
+    expected_square = (ALLIANCE_SHOP_ITEM_CROP_SIZE, ALLIANCE_SHOP_ITEM_CROP_SIZE, 3)
+    best = None
+    for index, (path, image) in enumerate(existing_templates):
+        if image is None:
+            continue
+        if image.shape == item_bgr.shape:
+            score = _padded_match_score(item_bgr, image)
+            threshold = ALLIANCE_SHOP_DUPLICATE_THRESHOLD
+        elif image.shape == ALLIANCE_SHOP_LEGACY_TEMPLATE_SHAPE and item_bgr.shape == expected_square:
+            score = _legacy_match_score(item_bgr, image)
+            threshold = ALLIANCE_SHOP_LEGACY_DUPLICATE_THRESHOLD
+        else:
+            continue
+        if score >= threshold and (best is None or score > best[3]):
+            best = (index, path, image, score)
+    return best
+
+
+def is_alliance_shop_item_duplicate(item_bgr, existing_templates):
     """Return True when an item crop matches any already stored template.
-
-    Matching uses normalized correlation with a small replicated padding so a
-    ±2 px scroll alignment shift still matches. The threshold is high enough
-    to tell visually similar quantities apart (e.g. gold 10 vs gold 100).
 
     Args:
         item_bgr (np.ndarray): Cropped item icon in BGR format.
-        existing_items (list): Previously loaded or saved item crops.
-        threshold (float): Minimum correlation score to treat as duplicate.
+        existing_templates (list): (path, image) pairs loaded from the folder.
 
     Returns:
         bool: True when a matching template already exists.
     """
-    if item_bgr is None or item_bgr.size == 0:
-        return False
-    padding = ALLIANCE_SHOP_MATCH_PADDING
-    padded = cv2.copyMakeBorder(item_bgr, padding, padding, padding, padding, cv2.BORDER_REPLICATE)
-    for existing in existing_items:
-        if existing is None or existing.shape != item_bgr.shape:
-            continue
-        scores = cv2.matchTemplate(padded, existing, cv2.TM_CCOEFF_NORMED)
-        if float(scores.max()) >= threshold:
-            return True
-    return False
+    return find_matching_alliance_shop_item(item_bgr, existing_templates) is not None
 
 
 def load_alliance_shop_item_templates(directory=None):
-    """Load the saved Alliance Shop item templates from a directory.
+    """Load every PNG template in the folder along with its path.
+
+    Loading all PNG files (not only generated numeric names) means renamed
+    templates still take part in deduplication and keep their names. The path
+    is returned so legacy crops can be upgraded in place.
 
     Args:
         directory (str, optional): Templates directory. Uses the configured
             Alliance Shop folder when omitted.
 
     Returns:
-        list: Loaded template images (BGR numpy arrays) in filename order.
+        list: (path, image) pairs sorted by filename.
     """
     if directory is None:
         directory = ALLIANCE_SHOP_TEMPLATES_DIR
@@ -203,12 +248,31 @@ def load_alliance_shop_item_templates(directory=None):
         log_message(f"Could not list alliance shop templates directory '{directory}': {exc}", level="warning")
         return templates
     for name in names:
-        if not _ALLIANCE_SHOP_TEMPLATE_RE.match(name):
+        if not name.lower().endswith(".png"):
             continue
-        image = cv2.imread(os.path.join(directory, name))
+        path = os.path.join(directory, name)
+        if not os.path.isfile(path):
+            continue
+        image = cv2.imread(path)
         if image is not None:
-            templates.append(image)
+            templates.append((path, image))
     return templates
+
+
+def _write_template_image(path, item_bgr):
+    """Write a template PNG and log an error when it cannot be written."""
+    if cv2.imwrite(path, item_bgr):
+        return True
+    log_message(f"Could not write alliance shop template: {path}", level="error")
+    return False
+
+
+def _upgrade_legacy_alliance_shop_template(item_bgr, path):
+    """Replace a legacy rectangular template with the new square crop, keeping its filename."""
+    if not _write_template_image(path, item_bgr):
+        return False
+    log_message(f"Updated legacy alliance shop template to the new square crop: {os.path.basename(path)}", level="success")
+    return True
 
 
 def save_alliance_shop_item(item_bgr, directory=None):
@@ -238,8 +302,10 @@ def save_alliance_shop_item(item_bgr, directory=None):
             indexes.append(int(match.group(1)))
     next_index = max(indexes, default=0) + 1
     path = os.path.join(directory, f"{ALLIANCE_SHOP_TEMPLATE_PREFIX}{next_index:03d}.png")
-    if not cv2.imwrite(path, item_bgr):
-        log_message(f"Could not write alliance shop template: {path}", level="error")
+    while os.path.exists(path):
+        next_index += 1
+        path = os.path.join(directory, f"{ALLIANCE_SHOP_TEMPLATE_PREFIX}{next_index:03d}.png")
+    if not _write_template_image(path, item_bgr):
         return None
     return path
 
@@ -290,23 +356,8 @@ def _read_alliance_shop_discounts(screenshot_path):
     return parse_alliance_shop_discounts(lines)
 
 
-def _scroll_alliance_shop_to_top(session):
-    """Scroll the item list to the top before capturing a tab."""
-    for _ in range(ALLIANCE_SHOP_TOP_SCROLL_ATTEMPTS):
-        scroll_screen(
-            ALLIANCE_SHOP_TOP_SCROLL_START[0],
-            ALLIANCE_SHOP_TOP_SCROLL_START[1],
-            ALLIANCE_SHOP_TOP_SCROLL_END[0],
-            ALLIANCE_SHOP_TOP_SCROLL_END[1],
-            ALLIANCE_SHOP_TOP_SCROLL_DURATION_MS,
-            session,
-            hold_end_ms=ALLIANCE_SHOP_TOP_SCROLL_HOLD_END_MS,
-            delay=ALLIANCE_SHOP_TOP_SCROLL_DELAY,
-        )
-
-
 def _scroll_alliance_shop_down(session):
-    """Scroll the item list down one step."""
+    """Scroll the Today item list once with a long, fast swipe."""
     scroll_screen(
         ALLIANCE_SHOP_SCROLL_START[0],
         ALLIANCE_SHOP_SCROLL_START[1],
@@ -320,11 +371,13 @@ def _scroll_alliance_shop_down(session):
 
 
 def _capture_alliance_shop_tab(session, tab):
-    """Capture every new item from one tab, scrolling through the list.
+    """Capture every new item from one tab.
 
     Takes a screenshot, detects the visible item icons, reads the discount
-    badges with OCR, and saves the icons that do not match any existing
-    template. Repeats after each scroll until the detected rows stop moving.
+    badges with OCR, and saves icons that match no existing template. Legacy
+    rectangular template matches are upgraded in place keeping their filename.
+    Today performs one long downward scroll to reveal its hidden fourth row;
+    Week fits all nine items and does not scroll.
 
     Args:
         session (InstanceSession): Instance session.
@@ -336,8 +389,9 @@ def _capture_alliance_shop_tab(session, tab):
     """
     existing_templates = load_alliance_shop_item_templates()
     new_items = 0
-    previous_rows = None
-    for scroll_index in range(ALLIANCE_SHOP_MAX_SCROLLS + 1):
+    upgraded_items = 0
+    scroll_count = ALLIANCE_SHOP_TAB_SCROLL_COUNTS.get(tab, 0)
+    for scroll_index in range(scroll_count + 1):
         session.runtime.stop_signal.check()
         screenshot_path = take_screenshot(session)
         if not screenshot_path:
@@ -349,8 +403,6 @@ def _capture_alliance_shop_tab(session, tab):
                 log_message("Could not load the alliance shop screenshot.", level="error")
                 return None
             rows = detect_alliance_shop_item_rows(image_bgr)
-            if previous_rows is not None and rows == previous_rows:
-                break
             discounts = _read_alliance_shop_discounts(screenshot_path) if rows else []
             for row_y in rows:
                 for column_center in ALLIANCE_SHOP_ITEM_COLUMNS:
@@ -358,23 +410,28 @@ def _capture_alliance_shop_tab(session, tab):
                     if item_bgr.size == 0:
                         continue
                     discount = _discount_for_cell(discounts, row_y, column_center)
-                    if is_alliance_shop_item_duplicate(item_bgr, existing_templates):
-                        log_message(f"Alliance shop item already captured on '{tab}' tab, skipping.", level="debug")
+                    match = find_matching_alliance_shop_item(item_bgr, existing_templates)
+                    if match is not None:
+                        index, path, image, _score = match
+                        if image.shape != item_bgr.shape:
+                            if _upgrade_legacy_alliance_shop_template(item_bgr, path):
+                                existing_templates[index] = (path, item_bgr)
+                                upgraded_items += 1
+                        else:
+                            log_message(f"Alliance shop item already captured on '{tab}' tab, skipping.", level="debug")
                         continue
                     saved_path = save_alliance_shop_item(item_bgr)
                     if not saved_path:
                         continue
-                    existing_templates.append(item_bgr)
+                    existing_templates.append((saved_path, item_bgr))
                     new_items += 1
                     discount_text = f"-{discount}%" if discount is not None else "discount not read"
                     log_message(f"Captured new alliance shop item on '{tab}' tab ({discount_text}): {os.path.basename(saved_path)}", level="success")
-            if scroll_index == ALLIANCE_SHOP_MAX_SCROLLS:
-                break
-            previous_rows = rows
         finally:
             delete_temp_screenshot(screenshot_path)
-        _scroll_alliance_shop_down(session)
-    log_message(f"Alliance shop '{tab}' tab: {new_items} new item(s) captured.", level="info")
+        if scroll_index < scroll_count:
+            _scroll_alliance_shop_down(session)
+    log_message(f"Alliance shop '{tab}' tab: {new_items} new item(s) captured, {upgraded_items} legacy template(s) upgraded.", level="info")
     return new_items
 
 
@@ -388,10 +445,12 @@ def capture_alliance_shop_items(session):
     """Capture every Alliance Shop item icon into the templates folder.
 
     Experimental task: opens the Alliance Shop from the alliance tab, selects
-    the Today and Week tabs, saves every item icon not captured before as
-    ``alliance_shop_item_NNN.png`` under the Alliance Shop templates folder,
-    logs the OCR-read discount, and reschedules to the next 00:00 UTC (12
-    hours fallback when the UTC clock was not read yet).
+    the Today and Week tabs, saves every item icon not captured before as a
+    centered 88x88 ``alliance_shop_item_NNN.png`` (legacy rectangular crops
+    are upgraded in place keeping their filenames), logs the OCR-read
+    discount, presses Android back twice to return to the city, and
+    reschedules to the next 00:00 UTC (12 hours fallback when the UTC clock
+    was not read yet).
 
     Returns:
         TaskResult: Outcome and reschedule seconds.
@@ -406,7 +465,6 @@ def capture_alliance_shop_items(session):
             log_message(f"Alliance shop '{tab}' tab NOT found. Aborting.", level="warning")
             _leave_alliance_shop(session)
             return TaskResult(False, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS)
-        _scroll_alliance_shop_to_top(session)
         new_items = _capture_alliance_shop_tab(session, tab)
         if new_items is None:
             log_message(f"Alliance shop capture failed on the '{tab}' tab. Aborting.", level="warning")
