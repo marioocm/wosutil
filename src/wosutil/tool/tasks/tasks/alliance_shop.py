@@ -5,6 +5,7 @@ import re
 
 import cv2
 
+from wosutil.app.alliance_shop import ensure_alliance_shop_templates
 from wosutil.config import ALLIANCE_SHOP_TEMPLATES_DIR
 from wosutil.emulator.emulator_manager import (
     click_on_coordinates,
@@ -495,6 +496,7 @@ def _capture_alliance_shop_tab(session, tab):
         int or None: Number of newly saved templates, or None when a screenshot
             could not be taken or loaded.
     """
+    ensure_alliance_shop_templates()
     existing_templates = load_alliance_shop_item_templates()
     stored_preferences = load_preferences()
     new_items = 0
