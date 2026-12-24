@@ -130,6 +130,11 @@ class ServerTestCase(unittest.TestCase):
         self._template_patch = patch("wosutil.app.templates.TEMPLATES_WRITE_DIR", str(self.templates_dir))
         self._template_patch.start()
         self.addCleanup(self._template_patch.stop)
+        self.alliance_templates_dir = self.base / "alliance_shop"
+        self.alliance_templates_dir.mkdir()
+        self._alliance_patch = patch("wosutil.app.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", str(self.alliance_templates_dir))
+        self._alliance_patch.start()
+        self.addCleanup(self._alliance_patch.stop)
 
         self.service = FakeService()
         self.server = AppServer(
@@ -248,6 +253,38 @@ class ServerTestCase(unittest.TestCase):
         self.assertIn("mumu", payload["labels"]["pathFields"])
         self.assertEqual(payload["tasks"][0]["id"], "a")
         self.assertEqual(payload["activeEmulator"], "mumu")
+
+    def test_preferences_expose_alliance_shop_templates_and_discount_choices(self):
+        """The preferences payload lists templates and the discount toggle choices."""
+        Image.new("RGB", (88, 88), (10, 20, 30)).save(self.alliance_templates_dir / "pet_food.png")
+        Image.new("RGB", (88, 88), (40, 50, 60)).save(self.alliance_templates_dir / "speedup_training_1h.png")
+
+        status, body, _headers = self._get("/api/preferences")
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(
+            payload["allianceShopTemplates"],
+            [
+                {"name": "pet_food.png", "label": "pet_food", "options": ["all", "none"], "default": "none"},
+                {"name": "speedup_training_1h.png", "label": "speedup_training_1h", "options": ["all", "gt40", "gt70", "none"], "default": "gt70"},
+            ],
+        )
+        self.assertEqual(payload["options"]["allianceShopDiscount"], ["all", "gt40", "gt70", "none"])
+        self.assertEqual(
+            payload["labels"]["allianceShopDiscount"],
+            {"all": "All", "gt40": ">40% discount", "gt70": ">70% discount", "none": "None"},
+        )
+
+        status, body, _headers = self._get("/api/alliance-shop/template?name=pet_food.png")
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"\x89PNG"))
+
+        status, _body, _headers = self._get("/api/alliance-shop/template?name=../secret.txt")
+        self.assertEqual(status, 404)
+        status, _body, _headers = self._get("/api/alliance-shop/template?name=missing.png")
+        self.assertEqual(status, 404)
+        status, _body, _headers = self._get("/api/alliance-shop/template?name=pet_food.png", token=False)
+        self.assertEqual(status, 403)
 
     def test_pick_path_returns_the_native_selection(self):
         """The native picker result is forwarded to the UI."""

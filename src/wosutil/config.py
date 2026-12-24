@@ -120,6 +120,7 @@ PROJECT_ROOT = _app_dir()
 DATA_DIR = os.path.join(PROJECT_ROOT, "data")
 TEMPLATES_DIR = _templates_dir()
 TEMPLATES_WRITE_DIR = _templates_write_dir()
+ALLIANCE_SHOP_TEMPLATES_DIR = os.path.join(TEMPLATES_WRITE_DIR, "city", "shop", "alliance_shop")
 LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
 LOG_FILE = os.path.join(LOG_DIR, time.strftime("wosutil_%Y%m%d_%H%M%S.log"))
 DEBUG_DIR = os.path.join(PROJECT_ROOT, "debug")
@@ -284,6 +285,8 @@ ROI = {
     "tech_thumb": (58, 322, 510, 958),
     "sidemenu": (0, 173, 484, 759),
     "shop_tabs": (0, 1195, 719, 85),
+    "alliance_shop_content": (0, 300, 720, 895),
+    "alliance_shop_tabs": (0, 1195, 719, 85),
     "sidemenu_icons": (17, 342, 58, 517),
     "bottom_right_side_icons": (589, 673, 129, 431),
     "island_life_essence": (0, 63, 633, 1041),

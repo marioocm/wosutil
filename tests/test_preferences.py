@@ -8,6 +8,12 @@ import unittest
 from unittest.mock import patch
 
 from wosutil.preferences import (
+    ALLIANCE_SHOP_DISCOUNT_ALL,
+    ALLIANCE_SHOP_DISCOUNT_GT40,
+    ALLIANCE_SHOP_DISCOUNT_GT70,
+    ALLIANCE_SHOP_DISCOUNT_NONE,
+    ALLIANCE_SHOP_DISCOUNTS,
+    ALLIANCE_SHOP_SIMPLE_DISCOUNTS,
     BEAR_TRAP_MARCH_COUNT,
     BEAR_TRAP_MARCH_MAX,
     BEAR_TRAP_MARCH_MIN,
@@ -20,6 +26,10 @@ from wosutil.preferences import (
     MYSTERY_SHOP_LEVELS,
     Preferences,
     PreferencesStore,
+    alliance_shop_template_options,
+    default_alliance_shop_discount,
+    get_alliance_shop_discount,
+    get_alliance_shop_discounts,
     get_bear_rally_call_march,
     get_bear_trap_marches,
     get_debug_mode,
@@ -36,6 +46,7 @@ from wosutil.preferences import (
     get_task_priorities,
     load_preferences,
     mark_requirements_reminder_seen,
+    normalize_alliance_shop_discounts,
     save_preferences,
 )
 from wosutil.tool.tasks.task_definitions import get_task_definitions
@@ -64,6 +75,7 @@ class TestPreferences(unittest.TestCase):
         self.assertEqual(get_bear_trap_marches({}), [2, 3, 4, 5, 6, 7])
         self.assertEqual(get_bear_rally_call_march({}), 1)
         self.assertEqual(get_mystery_shop_level({}), MYSTERY_SHOP_LEVEL_FREE)
+        self.assertEqual(get_alliance_shop_discounts({}), {})
         self.assertFalse(get_requirements_reminder_seen({}))
         self.assertTrue(get_remember_schedule({}))
 
@@ -209,6 +221,71 @@ class TestPreferences(unittest.TestCase):
         self.assertEqual(get_mystery_shop_level({"mystery_shop_level": "widgets_99"}), MYSTERY_SHOP_LEVEL_FREE)
         self.assertEqual(get_mystery_shop_level({"mystery_shop_level": 50}), MYSTERY_SHOP_LEVEL_FREE)
         self.assertEqual(get_mystery_shop_level({"mystery_shop_level": None}), MYSTERY_SHOP_LEVEL_FREE)
+
+    def test_alliance_shop_discounts_keep_valid_entries_and_skip_invalid_ones(self):
+        """Per-template discount choices allow the four modes and two options for simple items."""
+        self.assertEqual(ALLIANCE_SHOP_DISCOUNTS, (ALLIANCE_SHOP_DISCOUNT_ALL, ALLIANCE_SHOP_DISCOUNT_GT40, ALLIANCE_SHOP_DISCOUNT_GT70, ALLIANCE_SHOP_DISCOUNT_NONE))
+        self.assertEqual(alliance_shop_template_options("pet_food.png"), ALLIANCE_SHOP_SIMPLE_DISCOUNTS)
+        self.assertEqual(alliance_shop_template_options("speedup_training_1h.png"), ALLIANCE_SHOP_DISCOUNTS)
+        raw = {
+            "speedup_training_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "pet_food.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "pet_chest.png": ALLIANCE_SHOP_DISCOUNT_GT40,
+            "vip_10.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+            "vip_100.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "bad.png": "unknown",
+            "": ALLIANCE_SHOP_DISCOUNT_ALL,
+            123: ALLIANCE_SHOP_DISCOUNTS[0],
+        }
+        expected = {
+            "speedup_training_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "pet_food.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "vip_10.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+            "vip_100.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+        }
+        self.assertEqual(normalize_alliance_shop_discounts(raw), expected)
+        self.assertEqual(get_alliance_shop_discounts({"alliance_shop_discounts": raw}), expected)
+        self.assertEqual(normalize_alliance_shop_discounts(["speedup_training_1h.png"]), {})
+
+    def test_alliance_shop_defaults_match_per_template_rules(self):
+        """Templates default to the requested choices and invalid saved choices fall back."""
+        expected = {
+            "transfer_pass.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+            "fragment_pack.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+            "mythic_shard.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "pet_chest.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+            "pet_food.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "vip_10.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+            "vip_100.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+            "tp_advanced.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "tp_alliance.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "tp_random.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "tp_territory.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "speedup_construction_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "speedup_construction_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "speedup_healing_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "speedup_healing_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "speedup_research_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "speedup_research_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "speedup_training_1h.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "speedup_training_5m.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "recall_march.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "chief_rename_card.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "shield_2h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "shield_8h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "shield_12h.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "shield_future.png": ALLIANCE_SHOP_DISCOUNT_NONE,
+            "tp_future.png": ALLIANCE_SHOP_DISCOUNT_GT70,
+            "new_item.png": ALLIANCE_SHOP_DISCOUNT_ALL,
+        }
+        for name, choice in expected.items():
+            with self.subTest(template=name):
+                self.assertEqual(default_alliance_shop_discount(name), choice)
+        self.assertEqual(get_alliance_shop_discount("pet_food.png", {}), ALLIANCE_SHOP_DISCOUNT_NONE)
+        self.assertEqual(get_alliance_shop_discount("pet_food.png", {"alliance_shop_discounts": {"pet_food.png": "all"}}), ALLIANCE_SHOP_DISCOUNT_ALL)
+        # gt40 is not a valid choice for simple templates and falls back to its default.
+        self.assertEqual(get_alliance_shop_discount("pet_food.png", {"alliance_shop_discounts": {"pet_food.png": "gt40"}}), ALLIANCE_SHOP_DISCOUNT_NONE)
+        self.assertEqual(get_alliance_shop_discount("speedup_training_1h.png", {"alliance_shop_discounts": {"speedup_training_1h.png": "none"}}), ALLIANCE_SHOP_DISCOUNT_NONE)
 
     def test_save_and_load_roundtrip(self):
         """Saving preferences keeps the JSON content intact."""
@@ -379,6 +456,7 @@ class TestTaskDefinitionsPriorities(unittest.TestCase):
         self.assertEqual(task_defs["claim_triumph"].priority, 18)
         self.assertEqual(task_defs["claim_nomadic_shop_rss_and_vip"].priority, 19)
         self.assertEqual(task_defs["claim_mystery_shop"].priority, 20)
+        self.assertEqual(task_defs["capture_alliance_shop_items"].priority, 21)
 
     def test_stale_priority_ids_ignored(self):
         """Priorities for unknown task IDs are ignored."""

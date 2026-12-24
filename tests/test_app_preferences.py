@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from tests.helpers import make_spec
-from wosutil.app.preferences import apply_preferences
+from wosutil.app.preferences import apply_preferences, preferences_view
 
 TASKS = {
     "a": make_spec("a", "Task A", priority=2),
@@ -101,6 +101,28 @@ class ApplyPreferencesTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(tasks["a"].priority, 2)
         self.assertEqual(tasks["b"].priority, 1)
+
+    def test_view_exposes_alliance_shop_discounts(self):
+        """The preferences view includes the per-template discount choices."""
+        with (
+            patch("wosutil.app.preferences.load_preferences", return_value={"alliance_shop_discounts": {"pet_food.png": "none"}}),
+            patch("wosutil.preferences.PREFERENCES_FILE", "missing-preferences.json"),
+        ):
+            view = preferences_view(TASKS)
+        self.assertEqual(view["alliance_shop_discounts"], {"pet_food.png": "none"})
+
+    def test_alliance_shop_discounts_are_saved_and_preserved_when_omitted(self):
+        """Discount choices are normalized on save and kept when a partial payload omits them."""
+        result, saved, _logs = self._apply(
+            {"alliance_shop_discounts": {"a.png": "gt70", "b.png": "invalid", "c.png": "all"}},
+            saved={"alliance_shop_discounts": {"old.png": "gt40"}},
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(saved["alliance_shop_discounts"], {"a.png": "gt70", "c.png": "all"})
+
+        result, saved, _logs = self._apply({}, saved={"alliance_shop_discounts": {"a.png": "gt40"}})
+        self.assertTrue(result.ok)
+        self.assertEqual(saved["alliance_shop_discounts"], {"a.png": "gt40"})
 
     def test_environment_debug_override_is_not_persisted_when_omitted(self):
         """A WOSUTIL_DEBUG override must not flip the saved debug preference."""
