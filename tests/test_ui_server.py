@@ -132,9 +132,14 @@ class ServerTestCase(unittest.TestCase):
         self.addCleanup(self._template_patch.stop)
         self.alliance_templates_dir = self.base / "alliance_shop"
         self.alliance_templates_dir.mkdir()
+        self.alliance_bundled_dir = self.base / "alliance_shop_bundled"
+        self.alliance_bundled_dir.mkdir()
         self._alliance_patch = patch("wosutil.app.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", str(self.alliance_templates_dir))
         self._alliance_patch.start()
         self.addCleanup(self._alliance_patch.stop)
+        self._alliance_bundled_patch = patch("wosutil.app.alliance_shop.ALLIANCE_SHOP_BUNDLED_TEMPLATES_DIR", str(self.alliance_bundled_dir))
+        self._alliance_bundled_patch.start()
+        self.addCleanup(self._alliance_bundled_patch.stop)
 
         self.service = FakeService()
         self.server = AppServer(

@@ -4,9 +4,11 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from wosutil.app.alliance_shop import (
     alliance_shop_template_path,
+    ensure_alliance_shop_templates,
     list_alliance_shop_templates,
     read_alliance_shop_template,
 )
@@ -90,6 +92,33 @@ class AllianceShopTemplateFilesTests(unittest.TestCase):
         self.assertEqual(by_name["recall_march.png"]["options"], ["all", "gt40", "gt70", "none"])
         self.assertEqual(by_name["recall_march.png"]["default"], "gt70")
         self.assertEqual(by_name["shield_2h.png"]["default"], "none")
+
+    def test_seeds_bundled_templates_into_writable_folder_without_overwriting(self):
+        """Packaged defaults are copied only when missing; existing user files win."""
+        bundled = os.path.join(self.temp_dir, "bundled")
+        target = os.path.join(self.temp_dir, "writable")
+        os.makedirs(bundled)
+        os.makedirs(target)
+        for name, data in [("new.png", b"bundled-new"), ("custom.png", b"bundled-default")]:
+            with open(os.path.join(bundled, name), "wb") as file:
+                file.write(data)
+        with open(os.path.join(bundled, "ignore.txt"), "wb") as file:
+            file.write(b"text")
+        with open(os.path.join(target, "custom.png"), "wb") as file:
+            file.write(b"user-renamed-content")
+
+        with (
+            patch("wosutil.app.alliance_shop.ALLIANCE_SHOP_BUNDLED_TEMPLATES_DIR", bundled),
+            patch("wosutil.app.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", target),
+        ):
+            self.assertEqual(ensure_alliance_shop_templates(), 1)
+            self.assertEqual(ensure_alliance_shop_templates(), 0)
+
+        self.assertEqual(sorted(os.listdir(target)), ["custom.png", "new.png"])
+        with open(os.path.join(target, "custom.png"), "rb") as file:
+            self.assertEqual(file.read(), b"user-renamed-content")
+        with open(os.path.join(target, "new.png"), "rb") as file:
+            self.assertEqual(file.read(), b"bundled-new")
 
     def test_reads_only_plain_png_filenames_inside_the_folder(self):
         """Valid filenames resolve, while missing files and path traversal are rejected."""
