@@ -45,6 +45,7 @@ class AllianceShopTemplateFilesTests(unittest.TestCase):
             "shield_2h.png",
             "chief_rename_card.png",
             "speedup_training_1h.png",
+            "recall_march.png",
             "tp_random.png",
             "vip_10.png",
             "pet_food.png",
@@ -52,6 +53,7 @@ class AllianceShopTemplateFilesTests(unittest.TestCase):
             "mythic_shard.png",
             "fragment_pack.png",
             "transfer_pass.png",
+            "speedup_research_5m.png",
         ]
         folder = os.path.join(self.temp_dir, "ordered")
         os.makedirs(folder)
@@ -71,7 +73,9 @@ class AllianceShopTemplateFilesTests(unittest.TestCase):
                 "pet_food.png",
                 "vip_10.png",
                 "tp_random.png",
+                "speedup_research_5m.png",
                 "speedup_training_1h.png",
+                "recall_march.png",
                 "chief_rename_card.png",
                 "shield_2h.png",
             ],
@@ -82,6 +86,9 @@ class AllianceShopTemplateFilesTests(unittest.TestCase):
         self.assertEqual(by_name["pet_chest.png"]["default"], "all")
         self.assertEqual(by_name["speedup_training_1h.png"]["options"], ["all", "gt40", "gt70", "none"])
         self.assertEqual(by_name["speedup_training_1h.png"]["default"], "gt70")
+        self.assertEqual(by_name["speedup_research_5m.png"]["default"], "gt70")
+        self.assertEqual(by_name["recall_march.png"]["options"], ["all", "gt40", "gt70", "none"])
+        self.assertEqual(by_name["recall_march.png"]["default"], "gt70")
         self.assertEqual(by_name["shield_2h.png"]["default"], "none")
 
     def test_reads_only_plain_png_filenames_inside_the_folder(self):
