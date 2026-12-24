@@ -216,7 +216,7 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             "wosutil.tool.tasks.tasks.alliance_shop.delete_temp_screenshot",
             "wosutil.tool.tasks.tasks.alliance_shop.scroll_screen",
             patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
-            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
+            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_lines", return_value=[]),
             patch("wosutil.tool.tasks.tasks.alliance_shop.load_preferences", return_value={}),
             patch("wosutil.tool.tasks.tasks.alliance_shop.click_on_coordinates"),
         )
@@ -253,7 +253,7 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             "wosutil.tool.tasks.tasks.alliance_shop.take_screenshot",
             "wosutil.tool.tasks.tasks.alliance_shop.scroll_screen",
             patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
-            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
+            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_lines", return_value=[]),
             patch("wosutil.tool.tasks.tasks.alliance_shop.load_preferences", return_value={}),
             patch("wosutil.tool.tasks.tasks.alliance_shop.click_on_coordinates"),
         )
@@ -281,7 +281,7 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             "wosutil.tool.tasks.tasks.alliance_shop.take_screenshot",
             "wosutil.tool.tasks.tasks.alliance_shop.scroll_screen",
             patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
-            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=[]),
+            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_lines", return_value=[]),
             patch("wosutil.tool.tasks.tasks.alliance_shop.load_preferences", return_value={}),
             patch("wosutil.tool.tasks.tasks.alliance_shop.click_on_coordinates"),
         )
@@ -304,14 +304,18 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             ["tp_random.png", "tp_advanced.png", "pet_chest.png"],
         ]
         discounts_by_row = [[80, 90, 10], [90, 10, 80], [90, 80, 10]]
-        discounts = []
+        lines = []
         expected_clicks = []
         for row, row_y in enumerate((366, 650, 933)):
             for col, center_x in enumerate(ALLIANCE_SHOP_ITEM_COLUMNS):
                 icon = self.top_icons[f"{row}{col}"]
                 cv2.imwrite(os.path.join(self.templates_dir, names[row][col]), icon[9:97, 8:96])
-                discounts.append((discounts_by_row[row][col], (center_x - 73 - 38, row_y - 47, 76, 60)))
-        expected_buys = [(0, 0), (0, 2), (1, 1), (1, 2), (2, 1), (2, 2)]
+                lines.append((f"-{discounts_by_row[row][col]}%", (center_x - 73 - 38, row_y - 47, 76, 60)))
+        # Row 3 column 3 is sold out: OCR still reports its discount badge, but it must not be bought.
+        soldout_row_y = 933
+        soldout_x = ALLIANCE_SHOP_ITEM_COLUMNS[2]
+        lines.append(("Sold out", (soldout_x - 64, soldout_row_y + ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET - 18, 128, 36)))
+        expected_buys = [(0, 0), (0, 2), (1, 1), (1, 2), (2, 1)]
         for row, col in expected_buys:
             row_y = (366, 650, 933)[row]
             center_x = ALLIANCE_SHOP_ITEM_COLUMNS[col]
@@ -328,7 +332,8 @@ class TestCaptureAllianceShopTab(unittest.TestCase):
             "wosutil.tool.tasks.tasks.alliance_shop.take_screenshot",
             "wosutil.tool.tasks.tasks.alliance_shop.click_on_coordinates",
             patch("wosutil.tool.tasks.tasks.alliance_shop.ALLIANCE_SHOP_TEMPLATES_DIR", self.templates_dir),
-            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_discounts", return_value=discounts),
+            patch("wosutil.tool.tasks.tasks.alliance_shop._read_alliance_shop_lines", return_value=lines),
+            patch("wosutil.tool.tasks.tasks.alliance_shop.detect_alliance_shop_item_rows", return_value=[]),
             patch("wosutil.tool.tasks.tasks.alliance_shop.load_preferences", return_value={}),
         )
         take_screenshot.return_value = self.top_path

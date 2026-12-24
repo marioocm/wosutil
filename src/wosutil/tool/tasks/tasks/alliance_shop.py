@@ -362,17 +362,59 @@ def _discount_for_cell(discounts, row_y, column_center):
     return None if best is None else best[1]
 
 
-def _read_alliance_shop_discounts(screenshot_path):
-    """Read discount badge texts from a shop screenshot with OCR."""
+def _read_alliance_shop_lines(screenshot_path):
+    """Read all OCR text lines from the Alliance Shop content area."""
     roi = get_roi("alliance_shop_content")
     if not roi:
         return []
     try:
-        lines = read_text_lines_on_screen(screenshot_path, roi=roi)
+        return read_text_lines_on_screen(screenshot_path, roi=roi)
     except Exception as exc:
         log_message(f"Could not read alliance shop discounts: {exc}", level="warning")
         return []
-    return parse_alliance_shop_discounts(lines)
+
+
+def _read_alliance_shop_discounts(screenshot_path):
+    """Read discount badge texts from a shop screenshot with OCR."""
+    return parse_alliance_shop_discounts(_read_alliance_shop_lines(screenshot_path))
+
+
+def _row_tops_from_discounts(discounts):
+    """Estimate icon row top y coordinates from OCR discount badge boxes."""
+    estimates = []
+    for _percent, (x, y, width, _height) in discounts:
+        badge_center_x = x + width / 2
+        if not any(abs(badge_center_x - (column - ALLIANCE_SHOP_BADGE_X_OFFSET)) <= ALLIANCE_SHOP_BADGE_X_TOLERANCE for column in ALLIANCE_SHOP_ITEM_COLUMNS):
+            continue
+        estimates.append(y + ALLIANCE_SHOP_BADGE_Y_OFFSET)
+    estimates.sort()
+    rows = []
+    cluster = []
+    for value in estimates:
+        if cluster and value - cluster[-1] > 15:
+            rows.append(round(cluster[len(cluster) // 2]))
+            cluster = []
+        cluster.append(value)
+    if cluster:
+        rows.append(round(cluster[len(cluster) // 2]))
+    return rows
+
+
+def _soldout_cells(lines, rows):
+    """Return (row_y, column_center) cells still showing a Sold out label."""
+    soldout = set()
+    for text, (x, y, width, height) in lines:
+        if "sold out" not in text.casefold():
+            continue
+        center_x = x + width / 2
+        center_y = y + height / 2
+        if not rows:
+            continue
+        column = min(ALLIANCE_SHOP_ITEM_COLUMNS, key=lambda value: abs(value - center_x))
+        row_y = min(rows, key=lambda value: abs(value + ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET - center_y))
+        if abs(column - center_x) <= 60 and abs(row_y + ALLIANCE_SHOP_ITEM_CLICK_BELOW_OFFSET - center_y) <= 60:
+            soldout.add((row_y, column))
+    return soldout
 
 
 def _scroll_alliance_shop_down(session):
@@ -471,8 +513,14 @@ def _capture_alliance_shop_tab(session, tab):
             if image_bgr is None:
                 log_message("Could not load the alliance shop screenshot.", level="error")
                 return None
+            lines = _read_alliance_shop_lines(screenshot_path)
+            discounts = parse_alliance_shop_discounts(lines)
             rows = detect_alliance_shop_item_rows(image_bgr)
-            discounts = _read_alliance_shop_discounts(screenshot_path) if rows else []
+            for row_y in _row_tops_from_discounts(discounts):
+                if not any(abs(row_y - existing) <= 8 for existing in rows):
+                    rows.append(row_y)
+            rows.sort()
+            soldout_cells = _soldout_cells(lines, rows)
             if scroll_index == 0:
                 purchase_rows = rows
             elif previous_rows is not None and rows != previous_rows and rows:
@@ -484,6 +532,8 @@ def _capture_alliance_shop_tab(session, tab):
             purchases = []
             for row_y in rows:
                 for column_center in ALLIANCE_SHOP_ITEM_COLUMNS:
+                    if (row_y, column_center) in soldout_cells:
+                        continue
                     item_bgr = crop_alliance_shop_item(image_bgr, row_y, column_center)
                     if item_bgr.size == 0:
                         continue
