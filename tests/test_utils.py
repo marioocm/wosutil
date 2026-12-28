@@ -402,13 +402,31 @@ class TestNoConsoleFlash(unittest.TestCase):
             patch.object(utils, "_no_window_creation_flags", return_value=sentinel_flags),
             patch.object(utils, "_hidden_startupinfo", return_value=sentinel_info),
             patch("subprocess.Popen"),
-            patch("subprocess.run") as mock_run,
+            patch("subprocess.run", return_value=MagicMock(returncode=0)) as mock_run,
             patch("subprocess.DEVNULL", MagicMock()),
         ):
             _terminate_process_tree(proc)
         _, kwargs = mock_run.call_args
         self.assertEqual(kwargs.get("creationflags"), sentinel_flags)
         self.assertIs(kwargs.get("startupinfo"), sentinel_info)
+        proc.kill.assert_not_called()
+
+    def test_terminate_process_tree_kills_directly_when_taskkill_fails(self):
+        """A failed taskkill still terminates the process directly."""
+        import wosutil.utils as utils
+
+        proc = MagicMock()
+        proc.pid = 1234
+        with (
+            patch.object(utils.os, "name", "nt"),
+            patch.object(utils, "_no_window_creation_flags", return_value=0),
+            patch.object(utils, "_hidden_startupinfo", return_value=None),
+            patch("subprocess.Popen"),
+            patch("subprocess.run", return_value=MagicMock(returncode=1)),
+            patch("subprocess.DEVNULL", MagicMock()),
+        ):
+            _terminate_process_tree(proc)
+        proc.kill.assert_called_once_with()
 
 
 if __name__ == "__main__":

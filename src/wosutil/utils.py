@@ -362,7 +362,7 @@ def _terminate_process_tree(process):
     """Terminates a process and its children (best effort)."""
     try:
         if os.name == "nt":
-            subprocess.run(
+            result = subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -370,8 +370,9 @@ def _terminate_process_tree(process):
                 creationflags=_no_window_creation_flags(),
                 startupinfo=_hidden_startupinfo(),
             )
-        else:
-            process.kill()
+            if result.returncode == 0:
+                return
+        process.kill()
     except Exception:
         with contextlib.suppress(Exception):
             process.kill()
