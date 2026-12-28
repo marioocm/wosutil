@@ -15,6 +15,7 @@ On non-Windows platforms (e.g. CI) every function is a no-op.
 import contextlib
 import ctypes
 import os
+from typing import Any
 
 import psutil
 
@@ -31,9 +32,9 @@ WS_EX_TOOLWINDOW = 0x00000080
 # DwmGetWindowAttribute attribute for cloaked (virtual-desktop hidden) windows.
 DWMWA_CLOAKED = 14
 
-_user32 = None
-_dwmapi = None
-_wnd_enum_proc = None
+_user32: Any = None
+_dwmapi: Any = None
+_wnd_enum_proc: Any = None
 
 
 def _load_win32():

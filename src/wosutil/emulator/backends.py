@@ -683,7 +683,8 @@ class MuMuBackend(EmulatorBackend):
 
     def _device_executable(self, idx):
         """Return the MuMuNxDevice.exe shell for the instance's series."""
-        series = _MUMU_INSTANCE_SERIES_RE.match(self._vm_name(idx)).group(1)
+        match = _MUMU_INSTANCE_SERIES_RE.match(self._vm_name(idx))
+        series = match.group(1) if match else "12.0"
         root = os.path.dirname(self.instance_base_path)
         return os.path.normpath(os.path.join(root, "nx_device", series, "shell", "MuMuNxDevice.exe"))
 

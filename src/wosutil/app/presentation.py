@@ -74,12 +74,12 @@ def get_all_tasks_info(state, now):
 
     ordered = sorted(tasks, key=lambda task: (task.next_run_time, task.spec.priority))
 
-    clusters = []
-    cluster = []
-    anchor = None
+    clusters: list[list] = []
+    cluster: list = []
+    anchor: float | None = None
     for task in ordered:
         task_time = task.next_run_time
-        if cluster and task_time > anchor + TASK_GROUPING_WINDOW_SECONDS:
+        if cluster and anchor is not None and task_time > anchor + TASK_GROUPING_WINDOW_SECONDS:
             clusters.append(cluster)
             cluster = []
             anchor = None
@@ -89,7 +89,7 @@ def get_all_tasks_info(state, now):
     if cluster:
         clusters.append(cluster)
 
-    infos = []
+    infos: list[tuple[str, int]] = []
     for cluster in clusters:
         cluster.sort(key=lambda task: (task.spec.priority, task.next_run_time))
         for task in cluster:
