@@ -1,6 +1,7 @@
-"""Emulator management module.
+"""Emulator control primitives shared by every backend.
 
-Handles MuMu Player emulator control, ADB commands, and game launching.
+Handles ADB commands, input gestures, screenshots and game launching for an
+instance session.
 """
 
 import contextlib

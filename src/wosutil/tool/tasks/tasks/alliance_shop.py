@@ -333,11 +333,6 @@ def _read_alliance_shop_lines(screenshot_path):
         return []
 
 
-def _read_alliance_shop_discounts(screenshot_path):
-    """Read discount badge texts from a shop screenshot with OCR."""
-    return parse_alliance_shop_discounts(_read_alliance_shop_lines(screenshot_path))
-
-
 def _row_tops_from_discounts(discounts):
     """Estimate icon row top y coordinates from OCR discount badge boxes."""
     estimates = []
