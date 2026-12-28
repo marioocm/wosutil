@@ -120,11 +120,11 @@ PROJECT_ROOT = _app_dir()
 DATA_DIR = os.path.join(PROJECT_ROOT, "data")
 TEMPLATES_DIR = _templates_dir()
 TEMPLATES_WRITE_DIR = _templates_write_dir()
-ALLIANCE_SHOP_TEMPLATES_DIR = os.path.join(TEMPLATES_WRITE_DIR, "city", "shop", "alliance_shop")
-ALLIANCE_SHOP_BUNDLED_TEMPLATES_DIR = os.path.join(TEMPLATES_DIR, "city", "shop", "alliance_shop")
+ALLIANCE_SHOP_TEMPLATES_DIR = os.path.join(TEMPLATES_DIR, "city", "shop", "alliance_shop")
 LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
 LOG_FILE = os.path.join(LOG_DIR, time.strftime("wosutil_%Y%m%d_%H%M%S.log"))
 DEBUG_DIR = os.path.join(PROJECT_ROOT, "debug")
+ALLIANCE_SHOP_DEBUG_TEMPLATES_DIR = os.path.join(DEBUG_DIR, "alliance_shop_templates")
 
 # Data files
 INSTANCE_CACHE_FILE = os.path.join(DATA_DIR, "instance_cache.json")

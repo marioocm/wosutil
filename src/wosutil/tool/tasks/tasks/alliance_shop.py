@@ -1,12 +1,11 @@
-"""Alliance Shop automation task: buy selected offers and capture missing templates."""
+"""Alliance Shop automation task: buy selected offers using the bundled item templates."""
 
 import os
 import re
 
 import cv2
 
-from wosutil.app.alliance_shop import ensure_alliance_shop_templates
-from wosutil.config import ALLIANCE_SHOP_TEMPLATES_DIR
+from wosutil.config import ALLIANCE_SHOP_DEBUG_TEMPLATES_DIR, ALLIANCE_SHOP_TEMPLATES_DIR
 from wosutil.emulator.emulator_manager import (
     click_on_coordinates,
     delete_temp_screenshot,
@@ -21,6 +20,7 @@ from wosutil.preferences import (
     ALLIANCE_SHOP_DISCOUNT_GT70,
     ALLIANCE_SHOP_DISCOUNT_NONE,
     get_alliance_shop_discount,
+    get_debug_mode,
     load_preferences,
 )
 from wosutil.tool.tasks.interactions import click_on_text
@@ -69,15 +69,6 @@ ALLIANCE_SHOP_SCROLL_DELAY = 1.0
 # tolerating the ±2 px alignment allowed here.
 ALLIANCE_SHOP_DUPLICATE_THRESHOLD = 0.96
 ALLIANCE_SHOP_MATCH_PADDING = 2
-
-# Templates saved before the square crop fix were 88x110 rectangles that cut
-# 16 px from the icon's left side. They are compared on their overlapping core
-# (new crop columns 10..87 against the legacy image) with a slightly lower
-# threshold so renamed legacy files are recognized and upgraded in place
-# without losing their names.
-ALLIANCE_SHOP_LEGACY_TEMPLATE_SHAPE = (110, 88, 3)
-ALLIANCE_SHOP_LEGACY_CORE_LEFT = 10
-ALLIANCE_SHOP_LEGACY_DUPLICATE_THRESHOLD = 0.94
 
 # Discount badge text box geometry relative to the item icon (center x and
 # top y), and tolerances to assign each OCR badge to its card.
@@ -187,68 +178,40 @@ def _padded_match_score(item_bgr, template_bgr):
     return float(cv2.matchTemplate(padded, template_blurred, cv2.TM_CCOEFF_NORMED).max())
 
 
-def _legacy_match_score(item_bgr, legacy_bgr):
-    """Return the correlation of a new crop's core inside a legacy 88x110 crop."""
-    core = item_bgr[:, ALLIANCE_SHOP_LEGACY_CORE_LEFT:]
-    if core.size == 0 or core.shape[0] > legacy_bgr.shape[0] or core.shape[1] > legacy_bgr.shape[1]:
-        return 0.0
-    return float(cv2.matchTemplate(legacy_bgr, core, cv2.TM_CCOEFF_NORMED).max())
+def match_alliance_shop_template(item_bgr, templates):
+    """Return the path of the best matching template for a captured item crop.
 
-
-def find_matching_alliance_shop_item(item_bgr, existing_templates):
-    """Find the best matching stored template for a captured item crop.
-
-    New-format square templates are compared with a padded match. Legacy
-    88x110 templates are compared on the core region both crops share.
+    Templates are compared with a blurred normalized correlation allowing a
+    ±2 px alignment shift so the same artwork matches reliably across scroll
+    positions.
 
     Args:
-        item_bgr (np.ndarray): New 88x88 item crop in BGR format.
-        existing_templates (list): (path, image) pairs loaded from the
-            Alliance Shop templates folder.
+        item_bgr (np.ndarray): Captured 88x88 item crop in BGR format.
+        templates (list): (path, image) pairs loaded from the templates folder.
 
     Returns:
-        tuple or None: (index, path, image, score) for the best template above
-            its format's threshold, or None when nothing matches.
+        str or None: Path of the best template above the duplicate threshold,
+            or None when nothing matches.
     """
     if item_bgr is None or item_bgr.size == 0:
         return None
-    expected_square = (ALLIANCE_SHOP_ITEM_CROP_SIZE, ALLIANCE_SHOP_ITEM_CROP_SIZE, 3)
-    best = None
-    for index, (path, image) in enumerate(existing_templates):
-        if image is None:
+    best_path = None
+    best_score = 0.0
+    for path, image in templates:
+        if image is None or image.shape != item_bgr.shape:
             continue
-        if image.shape == item_bgr.shape:
-            score = _padded_match_score(item_bgr, image)
-            threshold = ALLIANCE_SHOP_DUPLICATE_THRESHOLD
-        elif image.shape == ALLIANCE_SHOP_LEGACY_TEMPLATE_SHAPE and item_bgr.shape == expected_square:
-            score = _legacy_match_score(item_bgr, image)
-            threshold = ALLIANCE_SHOP_LEGACY_DUPLICATE_THRESHOLD
-        else:
-            continue
-        if score >= threshold and (best is None or score > best[3]):
-            best = (index, path, image, score)
-    return best
-
-
-def is_alliance_shop_item_duplicate(item_bgr, existing_templates):
-    """Return True when an item crop matches any already stored template.
-
-    Args:
-        item_bgr (np.ndarray): Cropped item icon in BGR format.
-        existing_templates (list): (path, image) pairs loaded from the folder.
-
-    Returns:
-        bool: True when a matching template already exists.
-    """
-    return find_matching_alliance_shop_item(item_bgr, existing_templates) is not None
+        score = _padded_match_score(item_bgr, image)
+        if score >= ALLIANCE_SHOP_DUPLICATE_THRESHOLD and score > best_score:
+            best_path = path
+            best_score = score
+    return best_path
 
 
 def load_alliance_shop_item_templates(directory=None):
     """Load every PNG template in the folder along with its path.
 
     Loading all PNG files (not only generated numeric names) means renamed
-    templates still take part in deduplication and keep their names. The path
-    is returned so legacy crops can be upgraded in place.
+    templates still take part in matching and keep their names.
 
     Args:
         directory (str, optional): Templates directory. Uses the configured
@@ -287,27 +250,22 @@ def _write_template_image(path, item_bgr):
     return False
 
 
-def _upgrade_legacy_alliance_shop_template(item_bgr, path):
-    """Replace a legacy rectangular template with the new square crop, keeping its filename."""
-    if not _write_template_image(path, item_bgr):
-        return False
-    log_message(f"Updated legacy alliance shop template to the new square crop: {os.path.basename(path)}", level="success")
-    return True
+def save_alliance_shop_debug_template(item_bgr, directory=None):
+    """Save a debug item crop with the next sequential filename.
 
-
-def save_alliance_shop_item(item_bgr, directory=None):
-    """Save a new item crop with the next sequential template filename.
+    Only used when debug mode is enabled to capture unknown item icons for
+    maintaining the bundled templates; normal runs never write templates.
 
     Args:
         item_bgr (np.ndarray): Cropped item icon in BGR format.
-        directory (str, optional): Templates directory. Uses the configured
-            Alliance Shop folder when omitted.
+        directory (str, optional): Capture directory. Uses the configured
+            debug templates folder when omitted.
 
     Returns:
         str or None: Path of the saved PNG, or None when it could not be written.
     """
     if directory is None:
-        directory = ALLIANCE_SHOP_TEMPLATES_DIR
+        directory = ALLIANCE_SHOP_DEBUG_TEMPLATES_DIR
     if not ensure_directory_exists(directory):
         return None
     try:
@@ -477,31 +435,45 @@ def _buy_alliance_shop_item(session, column_center, row_y):
     click_on_coordinates(*ALLIANCE_SHOP_PURCHASE_CONFIRM_COORDINATES, session, delay=ALLIANCE_SHOP_PURCHASE_DELAY)
 
 
-def _capture_alliance_shop_tab(session, tab):
-    """Buy selected items and capture missing templates from one tab.
+def _save_debug_alliance_shop_item(item_bgr, debug_templates, tab, discount):
+    """Save an unknown item crop into the debug templates folder unless already saved."""
+    if match_alliance_shop_template(item_bgr, debug_templates) is not None:
+        return None
+    saved_path = save_alliance_shop_debug_template(item_bgr)
+    if not saved_path:
+        return None
+    debug_templates.append((saved_path, item_bgr))
+    discount_text = f"-{discount}%" if discount is not None else "discount not read"
+    log_message(f"Debug mode: saved unknown alliance shop item on '{tab}' tab ({discount_text}) to {saved_path}", level="success")
+    return saved_path
+
+
+def _process_alliance_shop_tab(session, tab):
+    """Buy selected items from one tab and optionally capture unknown icons in debug mode.
 
     Takes a screenshot, detects the visible item icons, reads the discount
-    badges with OCR, saves icons that match no existing template (legacy
-    rectangular crops are upgraded in place keeping their filename), and buys
-    each visible offer whose discount matches its template preference. Today
-    performs one long downward scroll to reveal its hidden fourth row; Week
-    fits all nine items and does not scroll. The overlapping rows in Today's
-    second screenshot are used only for template dedupe, not bought twice.
+    badges with OCR, and buys each visible offer whose discount matches its
+    template preference. Unknown icons are skipped and never bought; in debug
+    mode they are saved to the debug templates folder for template maintenance
+    (duplicates already saved there are ignored). Today performs one long
+    downward scroll to reveal its hidden fourth row; Week fits all nine items
+    and does not scroll. The overlapping rows in Today's second screenshot are
+    not bought twice.
 
     Args:
         session (InstanceSession): Instance session.
         tab (str): Tab name used in logs ('Today' or 'Week').
 
     Returns:
-        int or None: Number of newly saved templates, or None when a screenshot
-            could not be taken or loaded.
+        int or None: Number of items bought, or None when a screenshot could
+            not be taken or loaded.
     """
-    ensure_alliance_shop_templates()
-    existing_templates = load_alliance_shop_item_templates()
+    templates = load_alliance_shop_item_templates()
     stored_preferences = load_preferences()
-    new_items = 0
-    upgraded_items = 0
-    purchased_items = 0
+    debug_mode = get_debug_mode()
+    debug_templates = load_alliance_shop_item_templates(ALLIANCE_SHOP_DEBUG_TEMPLATES_DIR) if debug_mode else []
+    template_choices = {}
+    bought_items = 0
     scroll_count = ALLIANCE_SHOP_TAB_SCROLL_COUNTS.get(tab, 0)
     previous_rows = None
     for scroll_index in range(scroll_count + 1):
@@ -540,47 +512,37 @@ def _capture_alliance_shop_tab(session, tab):
                     if item_bgr.size == 0:
                         continue
                     discount = _discount_for_cell(discounts, row_y, column_center)
-                    match = find_matching_alliance_shop_item(item_bgr, existing_templates)
-                    if match is not None:
-                        index, path, image, _score = match
-                        template_name = os.path.basename(path)
-                        if image.shape != item_bgr.shape:
-                            if _upgrade_legacy_alliance_shop_template(item_bgr, path):
-                                existing_templates[index] = (path, item_bgr)
-                                upgraded_items += 1
+                    template_path = match_alliance_shop_template(item_bgr, templates)
+                    if template_path is None:
+                        if debug_mode:
+                            _save_debug_alliance_shop_item(item_bgr, debug_templates, tab, discount)
                         else:
-                            log_message(f"Alliance shop item already captured on '{tab}' tab, skipping.", level="debug")
-                    else:
-                        saved_path = save_alliance_shop_item(item_bgr)
-                        if not saved_path:
-                            continue
-                        existing_templates.append((saved_path, item_bgr))
-                        new_items += 1
-                        template_name = os.path.basename(saved_path)
-                        discount_text = f"-{discount}%" if discount is not None else "discount not read"
-                        log_message(f"Captured new alliance shop item on '{tab}' tab ({discount_text}): {template_name}", level="success")
+                            log_message(
+                                f"Unknown alliance shop item on '{tab}' tab skipped (enable debug mode to save it for template maintenance).",
+                                level="debug",
+                            )
+                        continue
+                    template_name = os.path.basename(template_path)
                     if row_y not in purchase_row_set:
                         continue
-                    choice = get_alliance_shop_discount(template_name, stored_preferences)
-                    if _should_buy_alliance_shop_item(choice, discount):
+                    if template_name not in template_choices:
+                        template_choices[template_name] = get_alliance_shop_discount(template_name, stored_preferences)
+                    if _should_buy_alliance_shop_item(template_choices[template_name], discount):
                         purchases.append((template_name, discount, row_y, column_center))
 
             for template_name, discount, row_y, column_center in purchases:
                 discount_text = f"-{discount}%" if discount is not None else "discount not read"
                 log_message(f"Buying alliance shop item on '{tab}' tab ({discount_text}): {template_name}", level="info")
                 _buy_alliance_shop_item(session, column_center, row_y)
-                purchased_items += 1
+                bought_items += 1
                 log_message(f"Bought alliance shop item on '{tab}' tab: {template_name}", level="success")
             previous_rows = rows
         finally:
             delete_temp_screenshot(screenshot_path)
         if scroll_index < scroll_count:
             _scroll_alliance_shop_down(session)
-    log_message(
-        f"Alliance shop '{tab}' tab: {new_items} new item(s) captured, {upgraded_items} legacy template(s) upgraded, {purchased_items} item(s) bought.",
-        level="info",
-    )
-    return new_items
+    log_message(f"Alliance shop '{tab}' tab: {bought_items} item(s) bought.", level="info")
+    return bought_items
 
 
 def _leave_alliance_shop(session):
@@ -589,22 +551,21 @@ def _leave_alliance_shop(session):
     press_android_back_button(session)
 
 
-def capture_alliance_shop_items(session):
-    """Buy chosen Alliance Shop offers and capture missing item templates.
+def buy_alliance_shop_items(session):
+    """Buy Alliance Shop offers matching their per-template discount preferences.
 
     Opens the Alliance Shop from the alliance tab, verifies the Today and Week
     tabs are visible, buys each visible offer whose OCR discount satisfies the
-    template's saved preference (all, >40%, >70%, or none), saves every item
-    icon not captured before as a centered 88x88
-    ``alliance_shop_item_NNN.png`` (legacy rectangular crops are upgraded in
-    place keeping their filenames), presses Android back twice to return to
-    the city, and reschedules to the next 00:00 UTC (12 hours fallback when
-    the UTC clock was not read yet).
+    template's saved preference (all, >40%, >70%, or none), presses Android
+    back twice to return to the city, and reschedules to the next 00:00 UTC
+    (12 hours fallback when the UTC clock was not read yet). Unknown items are
+    never bought; in debug mode their icons are saved to the debug templates
+    folder to help maintain the bundled templates.
 
     Returns:
         TaskResult: Outcome and reschedule seconds.
     """
-    log_message("Attempting alliance shop purchases and item capture...", level="info")
+    log_message("Attempting alliance shop purchases...", level="info")
     if not go_alliance_shop(session):
         return TaskResult(False, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS)
     if not _ensure_alliance_shop_screen(session):
@@ -612,20 +573,20 @@ def capture_alliance_shop_items(session):
         _leave_alliance_shop(session)
         return TaskResult(False, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS)
 
-    total_new = 0
+    total_bought = 0
     for tab in ALLIANCE_SHOP_TABS:
         if not click_on_text(tab, session, roi="alliance_shop_tabs", delay=1.0):
             log_message(f"Alliance shop '{tab}' tab NOT found. Aborting.", level="warning")
             _leave_alliance_shop(session)
             return TaskResult(False, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS)
-        new_items = _capture_alliance_shop_tab(session, tab)
-        if new_items is None:
+        bought_items = _process_alliance_shop_tab(session, tab)
+        if bought_items is None:
             log_message(f"Alliance shop task failed on the '{tab}' tab. Aborting.", level="warning")
             _leave_alliance_shop(session)
             return TaskResult(False, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS)
-        total_new += new_items
+        total_bought += bought_items
 
-    log_message(f"Alliance shop task finished: {total_new} new item(s) saved to {ALLIANCE_SHOP_TEMPLATES_DIR}.", level="success")
+    log_message(f"Alliance shop task finished: {total_bought} item(s) bought.", level="success")
     reschedule = midnight_reschedule(session, ALLIANCE_SHOP_FALLBACK_RESCHEDULE_SECONDS)
     _leave_alliance_shop(session)
     return TaskResult(True, reschedule)
