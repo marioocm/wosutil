@@ -15,6 +15,7 @@ from PIL import Image
 
 from wosutil.config import DEBUG_DIR, SCREEN_CHECK_THRESHOLD
 from wosutil.emulator import ocr
+from wosutil.stop import ToolStopped
 from wosutil.utils import ensure_directory_exists, log_message
 
 # Template cache to avoid reloading images
@@ -195,6 +196,8 @@ def find_multiple_templates(
         matches_nms = non_max_suppression(boxes, overlap_thresh=nms_threshold, scores=scores)
         return sorted(matches_nms, key=lambda box: (box[1], box[0]))
 
+    except ToolStopped:
+        raise
     except Exception as e:
         msg = f"Error in multiple template matching: {e}"
         log_message(msg, level="error")
@@ -429,6 +432,8 @@ def read_screen_time(
         if debug_label:
             _save_ocr_debug_images(debug_label, session.index, original_img, processed_img)
         return None
+    except ToolStopped:
+        raise
     except Exception as e:
         log_message(f"Error reading timer from screen: {e}", level="error")
         if debug_label:
@@ -475,6 +480,8 @@ def read_screen_text_line(
         if debug_label:
             _save_ocr_debug_images(debug_label, session.index, original_img, None)
         return None
+    except ToolStopped:
+        raise
     except Exception as e:
         log_message(f"Error reading text from screen: {e}", level="error")
         if debug_label:
@@ -589,6 +596,8 @@ def read_screen_utc_time(
         if debug_label:
             _save_ocr_debug_images(debug_label, session.index, original_img, processed_img)
         return None
+    except ToolStopped:
+        raise
     except Exception as e:
         log_message(f"Error reading UTC clock from screen: {e}", level="error")
         if debug_label:
@@ -618,6 +627,8 @@ def _find_first_non_zero_digit_on_image(original_img: Image.Image) -> tuple[int,
             return None
         x, y, width, height = best
         return x + width // 2, y + height // 2
+    except ToolStopped:
+        raise
     except Exception as e:
         log_message(f"Error reading first non-zero digit on image: {e}", level="error")
         return None
@@ -650,6 +661,8 @@ def find_first_non_zero_digit_position(session, roi: tuple[int, int, int, int] |
             cx += roi[0]
             cy += roi[1]
         return int(cx), int(cy)
+    except ToolStopped:
+        raise
     except Exception as e:
         log_message(f"Error detecting a non-zero digit on screen: {e}", level="error")
         return None
@@ -742,6 +755,8 @@ def find_template_center_on_screen(
         log_message(msg, level="info")
         return False, None
 
+    except ToolStopped:
+        raise
     except Exception as e:
         msg = f"Error in template matching: {e}"
         log_message(msg, level="error")
@@ -939,6 +954,8 @@ def find_text_on_screen(
             return False, None
         box = max(matches, key=lambda item: item[1]) if last else matches[0]
         return True, (box[0] + offset_x, box[1] + offset_y, box[2], box[3])
+    except ToolStopped:
+        raise
     except Exception as e:
         msg = f"Error in text search: {e}"
         log_message(msg, level="error")
@@ -970,6 +987,8 @@ def find_all_text_on_screen(
         img_bgr, offset_x, offset_y = loaded
         boxes = _find_text_matches(ocr.read_word_lines(img_bgr), _target_words(target))
         return [(box[0] + offset_x, box[1] + offset_y, box[2], box[3]) for box in boxes]
+    except ToolStopped:
+        raise
     except Exception as e:
         msg = f"Error in text search: {e}"
         log_message(msg, level="error")

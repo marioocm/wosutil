@@ -274,6 +274,16 @@ class TestBearTrapPrepareAndJoin(unittest.TestCase):
         mocks.call_rally.assert_not_called()
         mocks.join.assert_called_once_with(SESSION, 1)
 
+    def test_stop_during_the_window_wait_aborts_the_task(self):
+        """Stopping while waiting for the hunt raises instead of reporting failure."""
+        from wosutil.stop import ToolStopped
+
+        run_at = NEXT_HUNT_START - BEAR_TRAP_PREP_SECONDS + 60
+        with _prepare_env([run_at, NEXT_HUNT_START]) as mocks:
+            mocks.stop_wait.return_value = True
+            with self.assertRaises(ToolStopped):
+                _bear_trap_prepare_and_join(SESSION, NEXT_HUNT_START + BEAR_TRAP_DURATION_SECONDS)
+
 
 if __name__ == "__main__":
     unittest.main()

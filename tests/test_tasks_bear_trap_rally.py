@@ -107,7 +107,7 @@ class TestJoinBearRally(unittest.TestCase):
             self.select_march,
             self.send_march,
             self.back_button,
-            self.sleep,
+            self.stop_wait,
         ) = start_patches(
             self,
             "wosutil.tool.tasks.tasks.bear_trap.go_rally_tab",
@@ -119,7 +119,7 @@ class TestJoinBearRally(unittest.TestCase):
             "wosutil.tool.tasks.tasks.bear_trap.select_march",
             "wosutil.tool.tasks.tasks.bear_trap.send_march",
             "wosutil.tool.tasks.tasks.bear_trap.press_android_back_button",
-            "wosutil.tool.tasks.tasks.bear_trap.time.sleep",
+            patch.object(SESSION.runtime.stop_signal, "wait", return_value=False),
         )
         self.go_rally_tab.return_value = True
         self.take_screenshot.return_value = "/tmp/shot.png"
@@ -139,7 +139,7 @@ class TestJoinBearRally(unittest.TestCase):
         self.send_march.assert_called_once_with(SESSION)
         self.assertEqual(self.back_button.call_count, 2)
         self.back_button.assert_called_with(SESSION)
-        self.sleep.assert_not_called()
+        self.stop_wait.assert_not_called()
 
     def test_retries_when_no_valid_rally(self):
         """Without a valid rally the panel is closed and it retries after the wait."""
@@ -148,7 +148,7 @@ class TestJoinBearRally(unittest.TestCase):
             result = join_bear_rally(SESSION, 3)
 
         self.assertEqual(result, 156 + BEAR_RALLY_MARGIN_SECONDS)
-        self.sleep.assert_any_call(BEAR_RALLY_RETRY_SECONDS)
+        self.stop_wait.assert_any_call(BEAR_RALLY_RETRY_SECONDS)
         self.assertEqual(self.go_rally_tab.call_count, 2)
         self.assertEqual(self.read_countdowns.call_count, 2)
         # Two backs to close the panel without rallies, two more after sending.
@@ -173,11 +173,20 @@ class TestJoinBearRally(unittest.TestCase):
 
         self.assertEqual(result, 156 + BEAR_RALLY_MARGIN_SECONDS)
         self.send_march.assert_has_calls([call(SESSION), call(SESSION)])
-        self.sleep.assert_any_call(BEAR_RALLY_RETRY_SECONDS)
+        self.stop_wait.assert_any_call(BEAR_RALLY_RETRY_SECONDS)
         self.assertEqual(self.go_rally_tab.call_count, 2)
         self.assertEqual(self.click_coords.call_count, 2)
         # Two backs to close the panel after the stale join, two more after sending.
         self.assertEqual(self.back_button.call_count, 4)
+
+    def test_stop_interrupts_the_retry_wait(self):
+        """A stop request aborts the retry wait instead of sleeping through it."""
+        from wosutil.stop import ToolStopped
+
+        self.read_countdowns.return_value = []
+        self.stop_wait.return_value = True
+        with self.assertRaises(ToolStopped):
+            join_bear_rally(SESSION, 3)
 
 
 class TestCallBearRally(unittest.TestCase):

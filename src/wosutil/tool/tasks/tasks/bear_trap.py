@@ -17,6 +17,7 @@ from wosutil.emulator.image_utils import (
     read_text_lines_on_screen,
 )
 from wosutil.preferences import get_bear_rally_call_march, get_bear_trap_marches
+from wosutil.stop import ToolStopped
 from wosutil.tool.tasks.interactions import click_on_template
 from wosutil.tool.tasks.navigation import ensure_world_screen, go_rally_tab
 from wosutil.tool.tasks.task_model import TaskResult, TaskState
@@ -40,6 +41,12 @@ BEAR_RALLY_MARGIN_SECONDS = 30  # March cooldown margin added to the read rally 
 BEAR_TRAP_OWN_RALLY_PREP_SECONDS = 5 * 60  # Time our own bear rally takes to prepare
 
 _RALLY_COUNTDOWN_RE = re.compile(r"(\d+):(\d+):(\d+)")
+
+
+def _wait_before_rally_retry(session):
+    """Wait before retrying a rally, aborting promptly when the tool stops."""
+    if session.runtime.stop_signal.wait(BEAR_RALLY_RETRY_SECONDS):
+        raise ToolStopped()
 
 
 def _read_rally_countdowns(screenshot_path):
@@ -157,7 +164,7 @@ def join_bear_rally(session, march):
         if not screenshot_path:
             press_android_back_button(session)
             press_android_back_button(session)
-            time.sleep(BEAR_RALLY_RETRY_SECONDS)
+            _wait_before_rally_retry(session)
             continue
         try:
             countdowns = _read_rally_countdowns(screenshot_path)
@@ -170,7 +177,7 @@ def join_bear_rally(session, march):
             # Close the rallies panel before retrying.
             press_android_back_button(session)
             press_android_back_button(session)
-            time.sleep(BEAR_RALLY_RETRY_SECONDS)
+            _wait_before_rally_retry(session)
             continue
 
         timer_seconds, join_center = rally
@@ -191,7 +198,7 @@ def join_bear_rally(session, march):
             log_message("Could not open the send-march screen, closing the panel and retrying.", level="warning")
             press_android_back_button(session)
             press_android_back_button(session)
-            time.sleep(BEAR_RALLY_RETRY_SECONDS)
+            _wait_before_rally_retry(session)
             continue
         # Back so the next rally attempt starts clean.
         press_android_back_button(session)
@@ -472,7 +479,7 @@ def _bear_trap_prepare_and_join(session, end):
     while time.time() < window_start:
         session.runtime.stop_signal.check()
         if session.runtime.stop_signal.wait(timeout=min(10, window_start - time.time())):
-            return False
+            raise ToolStopped()
 
     marches = [{"number": number, "next_available": time.time()} for number in get_bear_trap_marches()]
     log_message(f"Joining bear rallies with marches {[m['number'] for m in marches]} for {int(end - time.time())} seconds...", level="info")
@@ -497,5 +504,5 @@ def _bear_trap_prepare_and_join(session, end):
             next_ready = min(march["next_available"] for march in marches)
             timeout = max(1, min(10, int(next_ready - time.time())))
             if session.runtime.stop_signal.wait(timeout=timeout):
-                break
+                raise ToolStopped()
     return True

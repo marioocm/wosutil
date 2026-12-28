@@ -86,6 +86,16 @@ class TestImageUtils(unittest.TestCase):
         template = load_template("nonexistent.png")
         self.assertIsNone(template)
 
+    def test_read_screen_time_propagates_tool_stopped(self):
+        """A stop request during screenshot capture is not swallowed as an OCR failure."""
+        from wosutil.stop import ToolStopped
+
+        with (
+            patch("wosutil.emulator.image_utils._load_roi_image", side_effect=ToolStopped()),
+            self.assertRaises(ToolStopped),
+        ):
+            read_screen_time(self.session, roi=(0, 0, 10, 10))
+
     def test_clear_template_cache(self):
         """Test clearing template cache."""
         # Load a template
