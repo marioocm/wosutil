@@ -1,5 +1,6 @@
 """Pytest configuration shared by the test suite."""
 
+import contextlib
 import os
 import shutil
 import tempfile
@@ -24,10 +25,8 @@ def _clean_test_temp_dir() -> None:
         if entry.is_dir() and not entry.is_symlink():
             shutil.rmtree(entry, ignore_errors=True)
         else:
-            try:
+            with contextlib.suppress(OSError):
                 entry.unlink()
-            except OSError:
-                pass
 
 
 @pytest.fixture(scope="session", autouse=True)
