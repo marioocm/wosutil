@@ -158,12 +158,14 @@ def detect_pet_adventure_chests(session):
             if a screenshot could not be taken.
     """
     first_shot = take_screenshot(session)
+    if not first_shot:
+        log_message("Could not take screenshots to detect pet adventure chests.", level="error")
+        return None
     time.sleep(PET_ADVENTURE_CHEST_DETECTION_DELAY)
     second_shot = take_screenshot(session)
-    if not first_shot or not second_shot:
+    if not second_shot:
         log_message("Could not take screenshots to detect pet adventure chests.", level="error")
         delete_temp_screenshot(first_shot)
-        delete_temp_screenshot(second_shot)
         return None
 
     try:
