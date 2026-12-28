@@ -419,7 +419,7 @@ class EmulatorBackend(ABC):
     """Uniform interface implemented by every supported emulator."""
 
     name = ""
-    window_process_names = ()
+    window_process_names: tuple[str, ...] = ()
     # Whether a running instance can also be detected as an ADB device when
     # its launcher process is not visible (headless instances).
     adb_running_fallback = False

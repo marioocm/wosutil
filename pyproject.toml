@@ -55,7 +55,6 @@ python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_configs = true
 check_untyped_defs = true
-disable_error_code = "assignment"
 
 [[tool.mypy.overrides]]
 module = "PIL.*"
