@@ -433,6 +433,9 @@ def run_process_robust_bytes(command: list, timeout: int = 30):
                 process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 _terminate_process_tree(process)
+                # Reap the killed child so it does not linger as a zombie on POSIX.
+                with contextlib.suppress(Exception):
+                    process.wait(timeout=1)
                 return None
             stdout_file.seek(0)
             stderr_file.seek(0)

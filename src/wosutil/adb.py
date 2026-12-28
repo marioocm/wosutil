@@ -70,6 +70,7 @@ class AdbClient:
         return run_process_robust([self.adb_path, "start-server"], timeout=10)
 
     def restart_server(self):
-        """Restart the ADB server."""
-        self.kill_server()
-        self.start_server()
+        """Restart the ADB server, returning True when both commands succeeded."""
+        killed = self.kill_server()
+        started = self.start_server()
+        return bool(killed and killed.returncode == 0 and started and started.returncode == 0)
