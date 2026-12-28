@@ -145,9 +145,13 @@ def install_from_directory(source: Path, out: Path) -> dict:
     if "manifest.json" in contents:
         try:
             parsed = json.loads(contents["manifest.json"])
-            manifest = parsed if isinstance(parsed, dict) else {}
-        except ValueError:
-            manifest = {}
+        except ValueError as exc:
+            raise InstallError(f"Invalid manifest: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise InstallError("Invalid manifest: expected an object.")
+        if parsed.get("apiVersion") != API_VERSION:
+            raise InstallError(f"Bundle API version {parsed.get('apiVersion')!r} does not match {API_VERSION}.")
+        manifest = parsed
 
     marker = {
         "source": "local",

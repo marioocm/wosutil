@@ -78,9 +78,13 @@ def main(argv=None) -> int:
 
         lock = load_lock(args.lock)
         if not args.force and installed_manifest_sha256(args.out) == lock["manifestSha256"].lower():
-            marker = verify_installed(args.out)
-            print(f"UI bundle already installed: {marker.get('uiVersion', 'dev')}")
-            return 0
+            try:
+                marker = verify_installed(args.out)
+            except InstallError:
+                pass  # A tampered or incomplete cache is reinstalled below.
+            else:
+                print(f"UI bundle already installed: {marker.get('uiVersion', 'dev')}")
+                return 0
 
         marker = install_from_manifest(lock["manifestUrl"], lock["manifestSha256"], args.out)
         print(f"Installed UI bundle {marker['uiVersion']} from {lock['manifestUrl']}")
