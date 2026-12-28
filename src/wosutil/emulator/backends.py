@@ -1058,22 +1058,35 @@ class WaydroidBackend(_ConfigBackend):
         ]
 
     def _matching_processes(self, instance_index):
-        """Return the gamescope processes that belong to an instance."""
+        """Return the processes that belong to an instance session.
+
+        Gamescope wrappers are preferred so window placement uses the process
+        that owns the gamescope window. Without gamescope Waydroid's own
+        session process is matched instead.
+        """
         instance_id = self._get_instance(instance_index)["id"]
-        matches = []
+        gamescope_matches = []
+        session_matches = []
         for proc, _name, cmdline in _iter_processes():
-            if not any(_is_process_named(argument, "gamescope") for argument in cmdline):
-                continue
             if "session" not in cmdline or "start" not in cmdline:
                 continue
-            has_multi = any(_is_process_named(argument, "waydroid-multi") for argument in cmdline)
-            if instance_id == "default":
-                if has_multi or not any(_is_process_named(argument, "waydroid") for argument in cmdline):
+            if any(_is_process_named(argument, "gamescope") for argument in cmdline):
+                has_multi = any(_is_process_named(argument, "waydroid-multi") for argument in cmdline)
+                if instance_id == "default":
+                    if has_multi or not any(_is_process_named(argument, "waydroid") for argument in cmdline):
+                        continue
+                elif not has_multi or not _has_process_option(cmdline, "instance", instance_id):
                     continue
-            elif not has_multi or not _has_process_option(cmdline, "instance", instance_id):
-                continue
-            matches.append(proc)
-        return matches
+                gamescope_matches.append(proc)
+            elif cmdline:
+                executable = cmdline[0]
+                if instance_id == "default":
+                    if not _is_process_named(executable, "waydroid"):
+                        continue
+                elif not _is_process_named(executable, "waydroid-multi") or not _has_process_option(cmdline, "instance", instance_id):
+                    continue
+                session_matches.append(proc)
+        return gamescope_matches or session_matches
 
     def get_serial(self, instance_index):
         """Return the ADB serial of an instance, read from its DHCP lease."""

@@ -888,6 +888,21 @@ class TestWaydroidCommands(unittest.TestCase):
             self.assertEqual(backend._matching_processes(0), [default_process])
             self.assertEqual(backend._matching_processes(1), [alt_process])
 
+    def test_matching_processes_supports_a_native_waydroid_session(self):
+        """Without gamescope the direct waydroid session process is matched."""
+        backend = waydroid_backend_helper(("default", "alt"))
+        default_process = object()
+        alt_process = object()
+        wrong_instance = object()
+        processes = [
+            (default_process, "waydroid", ["/usr/bin/waydroid", "session", "start"]),
+            (alt_process, "waydroid-multi", ["/usr/local/bin/waydroid-multi", "--instance", "alt", "session", "start"]),
+            (wrong_instance, "waydroid-multi", ["/usr/local/bin/waydroid-multi", "--instance", "beta", "session", "start"]),
+        ]
+        with patch.object(backends, "_iter_processes", side_effect=lambda: iter(processes)):
+            self.assertEqual(backend._matching_processes(0), [default_process])
+            self.assertEqual(backend._matching_processes(1), [alt_process])
+
     def test_minimize_window_uses_kdotool_with_the_process_id(self):
         """The gamescope window is minimized through kdotool on KDE."""
         backend = waydroid_backend_helper(("default",))
