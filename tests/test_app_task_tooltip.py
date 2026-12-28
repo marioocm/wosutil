@@ -118,6 +118,20 @@ class TestGetAllTasksInfo(unittest.TestCase):
         )
         self.assertEqual(get_all_tasks_info(pm, 1000), [("First read", 5), ("Second read", 8)])
 
+    def test_grouping_window_chains_like_the_worker(self):
+        """A pushed-back due task follows a chain of higher-priority tasks."""
+        pm = _FakeState(
+            [
+                self._task("a", "Due low", 1000, priority=50),
+                self._task("b", "Mid priority", 1004, priority=10),
+                self._task("c", "Top priority", 1008, priority=1),
+            ]
+        )
+        self.assertEqual(
+            get_all_tasks_info(pm, 1000),
+            [("Top priority", 8), ("Mid priority", 4), ("Due low", 0)],
+        )
+
 
 class TestFormatTaskTooltip(unittest.TestCase):
     """Test cases for the hover tooltip text."""
