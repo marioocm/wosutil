@@ -131,6 +131,14 @@ class ServiceTestCase(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(backend.adb_checks, 1)
 
+    def test_close_stops_a_running_tool(self):
+        """Closing the service must not leave automation workers running."""
+        service = self._make_service()
+        service._controller.tool_running = True
+        with patch.object(service._controller, "stop_tool") as stop_tool:
+            service.close()
+        stop_tool.assert_called_once()
+
     def test_emulator_change_is_refused_while_running(self):
         """Swapping the backend during a run would break the old workers."""
         service = self._make_service()
