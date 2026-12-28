@@ -11,7 +11,7 @@ from wosutil.tool.tasks.tasks.alliance import (
     donate_to_alliance_tech,
     turn_on_autojoin,
 )
-from wosutil.tool.tasks.tasks.alliance_shop import capture_alliance_shop_items
+from wosutil.tool.tasks.tasks.alliance_shop import buy_alliance_shop_items
 from wosutil.tool.tasks.tasks.bear_trap import BEAR_TRAP_SCHEDULE_RETRY_SECONDS, play_bear_trap
 from wosutil.tool.tasks.tasks.daily import (
     claim_idle_income,
@@ -170,10 +170,10 @@ def get_task_definitions() -> dict[str, TaskSpec]:
             category="shop",
         ),
         TaskSpec(
-            id="capture_alliance_shop_items",
+            id="buy_alliance_shop_items",
             name="Alliance Shop",
-            description="Buys Alliance Shop items matching the per-template discount preferences (all, >40%, >70%, none), captures missing templates, and reschedules to 00:00 UTC.",
-            function=capture_alliance_shop_items,
+            description="Buys Alliance Shop items matching the per-template discount preferences (all, >40%, >70%, none), skips unknown items, and reschedules to 00:00 UTC.",
+            function=buy_alliance_shop_items,
             priority=21,
             reschedule_seconds=12 * 60 * 60,  # 12 hours
             category="shop",
