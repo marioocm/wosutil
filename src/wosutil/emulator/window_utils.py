@@ -47,8 +47,10 @@ def _load_win32():
     from ctypes import wintypes
 
     try:
-        _wnd_enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        user32 = ctypes.windll.user32
+        winfunctype = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+        _wnd_enum_proc = winfunctype(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        windll = ctypes.__dict__["windll"]
+        user32 = windll.user32
         user32.EnumWindows.argtypes = [_wnd_enum_proc, wintypes.LPARAM]
         user32.EnumWindows.restype = wintypes.BOOL
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
@@ -66,7 +68,7 @@ def _load_win32():
         user32.GetWindowTextW.restype = ctypes.c_int
         user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
         user32.ShowWindow.restype = wintypes.BOOL
-        dwmapi = ctypes.windll.dwmapi
+        dwmapi = windll.dwmapi
         dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
         dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
         _user32 = user32
