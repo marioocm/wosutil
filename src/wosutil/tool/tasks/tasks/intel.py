@@ -275,9 +275,9 @@ def _read_execute_all_button(screenshot_path):
         if match:
             return int(match.group(1)), get_box_center(box)
 
-    found, box = find_text_on_screen(screenshot_path, "Execute All", roi=roi)
-    if found and box:
-        return 1, get_box_center(box)
+    found, match_box = find_text_on_screen(screenshot_path, "Execute All", roi=roi)
+    if found and match_box:
+        return 1, get_box_center(match_box)
     return None, None
 
 

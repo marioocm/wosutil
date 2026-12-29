@@ -20,6 +20,16 @@ class LogBufferTests(unittest.TestCase):
         self.assertEqual([entry["seq"] for entry in entries], [2, 3])
         self.assertEqual([entry["message"] for entry in buffer.after(2)], ["three"])
 
+    def test_non_positive_limit_returns_no_entries(self):
+        """A zero or negative limit must not be treated as a Python slice from zero."""
+        buffer = LogBuffer()
+        for index in range(3):
+            buffer.observe(f"line {index}")
+        self.assertEqual(buffer.tail(0), [])
+        self.assertEqual(buffer.tail(-1), [])
+        self.assertEqual(buffer.after(0, 0), [])
+        self.assertEqual(buffer.after(0, -1), [])
+
     def test_log_message_reaches_registered_observers(self):
         """The logging path notifies views without importing a GUI toolkit."""
         received = []

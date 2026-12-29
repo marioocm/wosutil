@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts import fetch_ui
 from wosutil.ui.bundle import sha256_bytes
 from wosutil.ui.install import (
     InstallError,
@@ -75,3 +76,27 @@ class InstallTests(unittest.TestCase):
         (self.source / "manifest.json").write_bytes(raw)
         with self.assertRaises(InstallError):
             install_from_manifest((self.source / "manifest.json").as_uri(), sha256_bytes(raw), self.out)
+
+    def test_install_from_directory_rejects_an_incompatible_manifest(self):
+        """A local build targeting another API version is not installed."""
+        manifest = {"apiVersion": 99, "uiVersion": "bad", "entry": "index.html", "files": self.files}
+        (self.source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaises(InstallError):
+            install_from_directory(self.source, self.out)
+        self.assertFalse(self.out.exists())
+
+    def test_fetch_reinstalls_a_tampered_cached_bundle(self):
+        """A cached bundle whose files changed is downloaded again instead of failing."""
+        manifest_url = (self.source / "manifest.json").as_uri()
+        expected = sha256_bytes(self.manifest_bytes)
+        install_from_manifest(manifest_url, expected, self.out)
+        (self.out / "_astro" / "app.css").write_text("tampered", encoding="utf-8")
+        lock_path = self.base / "ui.lock.json"
+        lock_path.write_text(
+            json.dumps({"apiVersion": 1, "manifestUrl": manifest_url, "manifestSha256": expected}),
+            encoding="utf-8",
+        )
+
+        self.assertEqual(fetch_ui.main(["--lock", str(lock_path), "--out", str(self.out)]), 0)
+        self.assertEqual((self.out / "_astro" / "app.css").read_text(encoding="utf-8"), "body{}")
+        self.assertEqual(verify_installed(self.out)["uiVersion"], "test-1")

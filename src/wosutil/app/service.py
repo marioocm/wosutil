@@ -202,7 +202,9 @@ class WosUtilService:
         self.publish_state()
 
     def close(self) -> None:
-        """Stop the scheduling loop and release the log observer."""
+        """Stop a running automation session, the scheduler and the log observer."""
+        if self._controller.tool_running:
+            self._controller.stop_tool()
         self._scheduler_stop.set()
         thread = self._scheduler_thread
         self._scheduler_thread = None

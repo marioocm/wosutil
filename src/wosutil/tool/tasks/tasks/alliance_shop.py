@@ -2,6 +2,7 @@
 
 import os
 import re
+from typing import Any
 
 import cv2
 
@@ -117,7 +118,7 @@ def detect_alliance_shop_item_rows(image_bgr):
     red = image_bgr[:, :, 2]
     card_background = (red < 30) & (green >= 140) & (green <= 250) & (blue >= 190)
 
-    rows_per_column = []
+    rows_per_column: list[list[int]] = []
     for center_x in ALLIANCE_SHOP_ITEM_COLUMNS:
         x_start = max(roi_x, center_x - ALLIANCE_SHOP_COLUMN_BAND_RADIUS)
         x_stop = min(x_end, center_x + ALLIANCE_SHOP_COLUMN_BAND_RADIUS + 1)
@@ -222,7 +223,7 @@ def load_alliance_shop_item_templates(directory=None):
     """
     if directory is None:
         directory = ALLIANCE_SHOP_TEMPLATES_DIR
-    templates = []
+    templates: list[tuple[str, Any]] = []
     if not os.path.isdir(directory):
         return templates
     try:
@@ -333,11 +334,6 @@ def _read_alliance_shop_lines(screenshot_path):
         return []
 
 
-def _read_alliance_shop_discounts(screenshot_path):
-    """Read discount badge texts from a shop screenshot with OCR."""
-    return parse_alliance_shop_discounts(_read_alliance_shop_lines(screenshot_path))
-
-
 def _row_tops_from_discounts(discounts):
     """Estimate icon row top y coordinates from OCR discount badge boxes."""
     estimates = []
@@ -347,8 +343,8 @@ def _row_tops_from_discounts(discounts):
             continue
         estimates.append(y + ALLIANCE_SHOP_BADGE_Y_OFFSET)
     estimates.sort()
-    rows = []
-    cluster = []
+    rows: list[float] = []
+    cluster: list[float] = []
     for value in estimates:
         if cluster and value - cluster[-1] > 15:
             rows.append(round(cluster[len(cluster) // 2]))

@@ -106,6 +106,12 @@ class TestRestartAdbServerRateLimit(unittest.TestCase):
         self.assertTrue(restart_adb_server(self.runtime))
         self.assertEqual(self.backend.adb.restart_server.call_count, 2)
 
+    def test_failed_restart_is_not_recorded_as_success(self):
+        """A failed restart does not activate the rate limit or report success."""
+        self.backend.adb.restart_server.return_value = False
+        self.assertFalse(restart_adb_server(self.runtime))
+        self.assertEqual(self.runtime.last_adb_restart_time, 0.0)
+
     def test_verify_does_not_restart_server_when_restart_is_recent(self):
         """A missing device with a recently restarted server only reconnects."""
         self.runtime.last_adb_restart_time = time.time()

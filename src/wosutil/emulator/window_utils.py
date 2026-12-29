@@ -15,6 +15,7 @@ On non-Windows platforms (e.g. CI) every function is a no-op.
 import contextlib
 import ctypes
 import os
+from typing import Any
 
 import psutil
 
@@ -31,9 +32,9 @@ WS_EX_TOOLWINDOW = 0x00000080
 # DwmGetWindowAttribute attribute for cloaked (virtual-desktop hidden) windows.
 DWMWA_CLOAKED = 14
 
-_user32 = None
-_dwmapi = None
-_wnd_enum_proc = None
+_user32: Any = None
+_dwmapi: Any = None
+_wnd_enum_proc: Any = None
 
 
 def _load_win32():
@@ -46,8 +47,10 @@ def _load_win32():
     from ctypes import wintypes
 
     try:
-        _wnd_enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        user32 = ctypes.windll.user32
+        winfunctype = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+        _wnd_enum_proc = winfunctype(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        windll = ctypes.__dict__["windll"]
+        user32 = windll.user32
         user32.EnumWindows.argtypes = [_wnd_enum_proc, wintypes.LPARAM]
         user32.EnumWindows.restype = wintypes.BOOL
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
@@ -65,7 +68,7 @@ def _load_win32():
         user32.GetWindowTextW.restype = ctypes.c_int
         user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
         user32.ShowWindow.restype = wintypes.BOOL
-        dwmapi = ctypes.windll.dwmapi
+        dwmapi = windll.dwmapi
         dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
         dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
         _user32 = user32

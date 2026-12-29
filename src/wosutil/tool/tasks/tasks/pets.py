@@ -158,16 +158,18 @@ def detect_pet_adventure_chests(session):
             if a screenshot could not be taken.
     """
     first_shot = take_screenshot(session)
+    if not first_shot:
+        log_message("Could not take screenshots to detect pet adventure chests.", level="error")
+        return None
     time.sleep(PET_ADVENTURE_CHEST_DETECTION_DELAY)
     second_shot = take_screenshot(session)
-    if not first_shot or not second_shot:
+    if not second_shot:
         log_message("Could not take screenshots to detect pet adventure chests.", level="error")
         delete_temp_screenshot(first_shot)
-        delete_temp_screenshot(second_shot)
         return None
 
     try:
-        chests = {}
+        chests: dict[tuple[int, int], dict] = {}
         for screenshot_path in (first_shot, second_shot):
             for template_name, chest_type, state in PET_ADVENTURE_CHEST_TEMPLATES:
                 template_path = get_template_path(template_name)
@@ -308,7 +310,7 @@ def start_pet_adventure_chests(session):
             button was missing (all 4 daily attempts used), or "failed" if the
             3 chests could not be detected to keep going.
     """
-    attempted_centers = []
+    attempted_centers: list[tuple[int, int]] = []
     for _ in range(PET_ADVENTURE_CHEST_MAX_STARTS):
         session.runtime.stop_signal.check()
 

@@ -79,6 +79,8 @@ class LogBuffer:
         Args:
             limit: Maximum number of entries.
         """
+        if limit <= 0:
+            return []
         with self._lock:
             entries = list(self._entries)[-limit:]
         return [entry.as_dict() for entry in entries]
@@ -90,6 +92,8 @@ class LogBuffer:
             seq: Last sequence number the caller has already rendered.
             limit: Maximum number of entries returned.
         """
+        if limit <= 0:
+            return []
         with self._lock:
             entries = [entry for entry in self._entries if entry.seq > seq][-limit:]
         return [entry.as_dict() for entry in entries]

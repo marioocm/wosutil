@@ -56,11 +56,17 @@ class TestAdbClient(unittest.TestCase):
         client = AdbClient("adb")
         with patch("wosutil.adb.run_process_robust", return_value=subprocess.CompletedProcess(args=[], returncode=0)) as run:
             client.connect("serial-1")
-            client.restart_server()
+            self.assertTrue(client.restart_server())
         self.assertEqual(
             [call.args[0] for call in run.call_args_list],
             [["adb", "connect", "serial-1"], ["adb", "kill-server"], ["adb", "start-server"]],
         )
+
+    def test_restart_reports_a_failed_command(self):
+        """A missing or failing adb binary must not look like a successful restart."""
+        client = AdbClient("adb")
+        with patch("wosutil.adb.run_process_robust", return_value=subprocess.CompletedProcess(args=[], returncode=1)):
+            self.assertFalse(client.restart_server())
 
 
 if __name__ == "__main__":

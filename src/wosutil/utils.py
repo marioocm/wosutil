@@ -362,7 +362,7 @@ def _terminate_process_tree(process):
     """Terminates a process and its children (best effort)."""
     try:
         if os.name == "nt":
-            subprocess.run(
+            result = subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -370,8 +370,9 @@ def _terminate_process_tree(process):
                 creationflags=_no_window_creation_flags(),
                 startupinfo=_hidden_startupinfo(),
             )
-        else:
-            process.kill()
+            if result.returncode == 0:
+                return
+        process.kill()
     except Exception:
         with contextlib.suppress(Exception):
             process.kill()
@@ -433,6 +434,9 @@ def run_process_robust_bytes(command: list, timeout: int = 30):
                 process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 _terminate_process_tree(process)
+                # Reap the killed child so it does not linger as a zombie on POSIX.
+                with contextlib.suppress(Exception):
+                    process.wait(timeout=1)
                 return None
             stdout_file.seek(0)
             stderr_file.seek(0)

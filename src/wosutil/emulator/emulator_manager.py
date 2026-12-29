@@ -1,6 +1,7 @@
-"""Emulator management module.
+"""Emulator control primitives shared by every backend.
 
-Handles MuMu Player emulator control, ADB commands, and game launching.
+Handles ADB commands, input gestures, screenshots and game launching for an
+instance session.
 """
 
 import contextlib
@@ -556,7 +557,10 @@ def restart_adb_server(runtime):
             return False
         log_message("Restarting ADB server...", level="warning")
         try:
-            runtime.backend.adb.restart_server()
+            restarted = runtime.backend.adb.restart_server()
+            if restarted is False:
+                log_message("ADB server restart failed.", level="error")
+                return False
             log_message("ADB server restarted successfully.", level="success")
             runtime.last_adb_restart_time = now
             return True

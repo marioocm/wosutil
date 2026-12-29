@@ -4,7 +4,7 @@ These functions do not touch a GUI toolkit so they can be tested without a
 window and reused by any front-end.
 """
 
-from wosutil.tool.tool_instances_controller import TASK_GROUPING_WINDOW_SECONDS, pick_scheduled_task
+from wosutil.tool.tool_instances_controller import pick_scheduled_task
 
 
 def format_time_remaining(seconds):
@@ -52,13 +52,11 @@ def get_next_task_info(state, now):
 def get_all_tasks_info(state, now):
     """Get every scheduled task of an instance in the real execution order.
 
-    Tasks whose run times fall within the same window
-    (TASK_GROUPING_WINDOW_SECONDS) run grouped by priority, since the worker
-    waits for the highest-priority in-window task instead of the one whose
-    timer was read earlier. This helper groups the tasks the same way and
-    lists each window in priority order, so the preview matches the order in
-    which the tasks will actually run; tasks in different windows keep their
-    chronological order.
+    The worker's wait-priority chain is simulated on a copy of the task list:
+    a due task waits when a higher-priority task becomes due within the
+    grouping window, which can chain through several tasks. Walking the same
+    ``pick_scheduled_task`` helper used by the worker keeps the tooltip order
+    identical to the actual execution order.
 
     Args:
         state: The instance state (or None).
@@ -72,29 +70,18 @@ def get_all_tasks_info(state, now):
     if not tasks:
         return []
 
-    ordered = sorted(tasks, key=lambda task: (task.next_run_time, task.spec.priority))
-
-    clusters = []
-    cluster = []
-    anchor = None
-    for task in ordered:
-        task_time = task.next_run_time
-        if cluster and task_time > anchor + TASK_GROUPING_WINDOW_SECONDS:
-            clusters.append(cluster)
-            cluster = []
-            anchor = None
-        if not cluster:
-            anchor = task_time
-        cluster.append(task)
-    if cluster:
-        clusters.append(cluster)
-
-    infos = []
-    for cluster in clusters:
-        cluster.sort(key=lambda task: (task.spec.priority, task.next_run_time))
-        for task in cluster:
-            remaining = max(0, int(task.next_run_time - now))
-            infos.append((task.spec.name, remaining))
+    remaining = list(tasks)
+    infos: list[tuple[str, int]] = []
+    sim_now = now
+    while remaining:
+        task, wait_until = pick_scheduled_task(remaining, sim_now)
+        if task is None:
+            break
+        if wait_until is not None:
+            sim_now = wait_until
+            continue
+        remaining = [candidate for candidate in remaining if candidate is not task]
+        infos.append((task.spec.name, max(0, int(task.next_run_time - now))))
     return infos
 
 

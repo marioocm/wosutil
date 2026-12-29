@@ -176,6 +176,13 @@ class TestDetectPetAdventureChests(unittest.TestCase):
         self.take_screenshot.side_effect = ["/tmp/shot1.png", None]
         self.assertIsNone(detect_pet_adventure_chests(SESSION))
 
+    def test_skips_the_detection_delay_when_the_first_capture_fails(self):
+        """A failed first capture aborts immediately instead of waiting for a second one."""
+        self.take_screenshot.side_effect = [None]
+        self.assertIsNone(detect_pet_adventure_chests(SESSION))
+        self.assertEqual(self.take_screenshot.call_count, 1)
+        self.time_sleep.assert_not_called()
+
 
 class TestStartPetAdventureChest(unittest.TestCase):
     """Test cases for starting a single pet adventure chest."""

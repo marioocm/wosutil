@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wosutil"
-version = "1.5.19"
+version = "1.5.20"
 description = "Python automation tool for Whiteout Survival using Android emulators (MuMu, BlueStacks, LDPlayer on Windows; Waydroid on Linux)"
 readme = "README.md"
 license = "MIT"
@@ -54,7 +54,7 @@ convention = "google"
 python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_configs = true
-disable_error_code = "assignment"
+check_untyped_defs = true
 
 [[tool.mypy.overrides]]
 module = "PIL.*"
