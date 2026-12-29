@@ -47,14 +47,13 @@ The distributed Windows executable bundles RapidOCR (PP-OCR models and ONNX Runt
 - `adb` on `PATH` (package `android-tools` on Arch/CachyOS, `adb` on Debian/Ubuntu)
 - `gamescope` recommended: it scales the 720x1280 Android surface into a 576x1024 window that fits a 1080p monitor
 - `kdotool` optional: the tool uses it to place each instance window side by side and to minimize it on KDE Plasma
-- Python 3.11+ and a source checkout:
+- Python 3.12-3.14 and a source checkout (install [uv](https://docs.astral.sh/uv/) first):
 
 ```bash
 git clone https://github.com/marioocm/WosUtil.git
 cd WosUtil
-python -m venv .venv
-.venv/bin/pip install -e .
-.venv/bin/python main.py
+uv sync --locked --extra dev
+uv run python main.py
 ```
 
 The native window uses WebKitGTK through PyGObject. When the virtual environment
@@ -96,7 +95,7 @@ On Linux, extract the tarball (it preserves the executable permission) and run `
 
 ### Build the Linux executable
 
-With the development dependencies installed (`pip install -e ".[dev]"`), build the
+With the development dependencies installed (`uv sync --locked --extra dev`), build the
 single-file binary with:
 
 ```bash
