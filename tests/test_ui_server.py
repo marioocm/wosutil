@@ -142,6 +142,7 @@ class ServerTestCase(unittest.TestCase):
             bundle=load_ui_bundle(bundle_dir),
             startup={"requirements_reminder": True},
             token=self.TOKEN,
+            poll_interval=0.01,
         )
         self.server.start()
 

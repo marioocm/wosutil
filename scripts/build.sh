@@ -2,7 +2,8 @@
 # Build the single-file Linux executable.
 #
 # Usage:
-#   ./scripts/build.sh
+#   ./scripts/build.sh            # reuse PyInstaller's cache
+#   ./scripts/build.sh --clean    # rebuild from scratch
 #
 # The resulting binary is dist/WosUtil. It uses the system GTK/WebKitGTK
 # libraries through PyGObject, so the target machine needs python-gobject and
@@ -26,6 +27,10 @@ echo "Fetching the pinned UI bundle..."
 "$PYTHON" "$ROOT/scripts/fetch_ui.py"
 
 echo "Running PyInstaller ($PYINSTALLER)..."
-"$PYINSTALLER" --noconfirm --clean "$ROOT/wosutil.spec"
+_args=(--noconfirm)
+if [[ "${1:-}" == "--clean" ]]; then
+    _args+=(--clean)
+fi
+"$PYINSTALLER" "${_args[@]}" "$ROOT/wosutil.spec"
 
 echo "Done: $ROOT/dist/WosUtil"

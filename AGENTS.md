@@ -15,10 +15,10 @@ Python automation tool for Whiteout Survival mobile game using Android emulators
 - `wosutil.spec` + `scripts/build.ps1` → single-file exe build (bundles pywebview/WebView2, RapidOCR + ONNX Runtime and the UI)
 
 ## Key quirks
-- Pip-installable: `pip install -e .` (see `pyproject.toml`). Requires Python >= 3.11 (ONNX Runtime).
+- uv-managed project (`uv.lock`, `.python-version` = 3.12): `uv sync --locked --extra dev` (see `pyproject.toml`). Requires Python >= 3.12 (< 3.15). Windows dev/CI/release use Python 3.12; the Linux build uses the distribution's Python 3.12 for PyGObject/WebKitGTK. Python 3.15 is still blocked by missing `onnxruntime` and `pyclipper` cp315 wheels, and 3.16 is alpha; raise the cap when those wheels ship.
 - `wosutil` and the exe launch the **native pywebview window** (WebView2 on Windows, WebKitGTK/PyGObject on Linux, WKWebView on macOS). It is not a browser tab: no browser chrome, no browser context menu and no find/save/print shortcuts. The old Edge/Chrome `--app` launcher is only a fallback when pywebview is unavailable or cannot start. `WOSUTIL_UI_DEBUG=1` opens the webview devtools.
 - `template-creator` (or `WosUtil.exe --template`) opens the **standalone Template Creator window**. It is a development tool, not part of the user-facing shell: its own page (`templates/index.html`) and window, no navigation in the main app.
-- Linux needs the WebKitGTK/PyGObject stack for the native window; otherwise the shell falls back to the default browser. Python 3.15 is expected to work because pythonnet publishes cp315 wheels, but validate it with the release interpreter before switching.
+- Linux needs the WebKitGTK/PyGObject stack for the native window; otherwise the shell falls back to the default browser. The CI Linux build keeps a system-site-packages venv on `/usr/bin/python3` (3.12) so `gi` resolves to the distro package.
 - The UI bundle is built and published by `wosutil-site` on Cloudflare Pages at `https://wosutil.tech/ui/`; `ui.lock.json` pins the `wosutil-site.pages.dev` alias because the zone's bot protection challenges HTML downloads from CI. `scripts/fetch_ui.py` downloads the pinned manifest into `src/wosutil/webui/static/` (gitignored). `WOSUTIL_UI_DIR` overrides the bundle directory for development. The manifest's `apiVersion` must match `wosutil.ui.contract.API_VERSION`; incompatible bundles fall back to a built-in page.
 - The Templates screen (standalone window) loads/captures an image, selects an ROI and saves PNG crops under `TEMPLATES_WRITE_DIR` (repo `templates/` in source mode, `%LOCALAPPDATA%\WosUtil\templates` in the frozen exe). It uses the same active backend as the automation tool.
 - The preferences screen reads `GET /api/preferences` (values, task catalog, labels and bounds come from the Python constants) and asks `POST /api/pick-path` for native folder/file dialogs. Clients that edit one emulator's paths keep the others untouched.
@@ -42,32 +42,33 @@ Python automation tool for Whiteout Survival mobile game using Android emulators
 - Emulator paths hardcoded to default installs (MuMu at `C:\Program Files\Netease\MuMuPlayer\`, BlueStacks at `C:\Program Files\BlueStacks_nxt\`, LDPlayer at `C:\LDPlayer\LDPlayer14\`).
 - OCR runs in-process through RapidOCR (`src/wosutil/emulator/ocr.py`) and ONNX Runtime; no system OCR installation is required. The models and YAML routing tables are package data bundled by `wosutil.spec`.
 - In frozen (PyInstaller) mode `config.py` resolves templates from `sys._MEIPASS` and writes data/logs/debug to `%LOCALAPPDATA%\WosUtil` on Windows and `$XDG_DATA_HOME/WosUtil` on Linux.
-- Virtual env at `.venv/`.
+- Virtual env at `.venv/`, managed by `uv` from `.python-version`; dependency changes go through `uv lock` and must commit `uv.lock`. `numpy` is capped below 2.5 because newer stubs make a cold `mypy` run 15-20x slower.
 - Every change PR bumps `version` in `pyproject.toml` (in the same branch). The Windows exe and the Linux binary are built automatically by the Release workflow when a `v*` tag is pushed (see `.github/workflows/release.yml`). Assets use platform-specific names (`WosUtil-Windows-x64.exe`, `WosUtil-Linux-x86_64.tar.gz`) so the download page cannot be confused; the tarball preserves the Linux executable bit.
 - Templates and ROIs are defined in `src/wosutil/config.py` (TEMPLATE_PATHS, COORDINATES, ROI).
 
 ## Commands
-- Install: `.venv/bin/pip install -e ".[dev]"` (Windows: `.venv/Scripts/pip install -e ".[dev]"`)
-- Run app: `python main.py` (or `wosutil` after install)
-- Run Template Creator: `template-creator` (or `WosUtil.exe --template`)
-- Run desktop shell: `wosutil-web` (same as `wosutil`; kept as an explicit alias)
+- Install/update env: `uv sync --locked --extra dev` (first install gets Python 3.12 from `.python-version`; install `uv` once)
+- Update lockfile: edit `pyproject.toml`, run `uv lock`, commit `uv.lock`
+- Run app: `uv run python main.py` (or `wosutil` after install)
+- Run Template Creator: `uv run template-creator` (or `WosUtil.exe --template`)
+- Run desktop shell: `uv run wosutil-web` (same as `wosutil`; kept as an explicit alias)
 - UI dev overrides: `WOSUTIL_UI_PORT`, `WOSUTIL_UI_TOKEN`, `WOSUTIL_UI_URL` and `WOSUTIL_UI_NO_WINDOW` let the shell work against the Astro dev server (see `wosutil-site/AGENTS.md`).
-- Fetch the pinned UI: `python scripts/fetch_ui.py` (`--from-dir ..\wosutil-site\dist\ui` for a local build)
-- Lint: `.venv/bin/ruff check .`
-- Format: `.venv/bin/ruff format .`
-- Typecheck: `.venv/bin/mypy src/wosutil/`
-- Tests: `.venv/bin/python -m pytest` (all) or `.venv/bin/python -m pytest tests/test_utils.py` (specific)
-- Full check (required after changes): run all three above
-- Build wheel: `python -m build`
-- Build Windows exe: `.\scripts\build.ps1`
-- Build Linux binary: `./scripts/build.sh` (`dist/WosUtil`)
+- Fetch the pinned UI: `uv run python scripts/fetch_ui.py` (`--from-dir ..\wosutil-site\dist\ui` for a local build)
+- Lint: `uv run ruff check .`
+- Format: `uv run ruff format .`
+- Typecheck: `uv run mypy src/wosutil/`
+- Tests: `uv run pytest` (all) or `uv run pytest tests/test_utils.py` (specific)
+- Full check (required after changes): `uv run python scripts/check.py` (runs ruff check, ruff format --check, mypy and pytest with timings; extra args after `--` go to pytest)
+- Build wheel: `uv run python -m build`
+- Build Windows exe: `.\scripts\build.ps1` (add `-Clean` for a from-scratch build)
+- Build Linux binary: `./scripts/build.sh` (`--clean` for a from-scratch build; output `dist/WosUtil`)
 
 ## Testing policy
 - Add a test for observable behavior or for a regression that actually happened, not for every getter, default or private branch.
 - Prefer one parameterized test over several near-duplicate tests.
 - Mock only external boundaries (ADB, filesystem, clock, GUI); avoid asserting private call sequences unless order is the behavior.
 - Never add a test just to raise coverage; if the existing tests already cover the behavior, leave them alone.
-- Keep the suite fast: patch `time.sleep` in tests instead of waiting real seconds.
+- Keep the suite fast: patch `time.sleep`, clocks and server poll intervals in tests instead of waiting real seconds.
 
 ## Git workflow
 The project follows GitHub Flow: `main` is always stable and ready to use; all work happens on short-lived branches merged via Pull Requests (squash merge, branch deleted after merge).
@@ -100,4 +101,4 @@ Rules:
 5. Merge via squash, then delete the remote and local branches.
 
 ### CI
-`.github/workflows/ci.yml` runs ruff, mypy and pytest on every push/PR. Agents must ensure checks pass before pushing; never merge a PR with failing checks.
+`.github/workflows/ci.yml` runs ruff, mypy and pytest on Ubuntu and Windows for every PR, and builds the Windows/Linux executables on `main` and `workflow_dispatch` (not PRs). The Release workflow runs checks and both platform builds in parallel, then publishes the assets. Agents must ensure checks pass before pushing; never merge a PR with failing checks.

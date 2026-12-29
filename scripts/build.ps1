@@ -2,9 +2,18 @@
 .SYNOPSIS
     Builds the single-file WosUtil.exe.
 
+.DESCRIPTION
+    Reuses PyInstaller's work directory by default. Pass -Clean to discard the
+    cache and rebuild from scratch.
+
 .EXAMPLE
     .\scripts\build.ps1
+
+.EXAMPLE
+    .\scripts\build.ps1 -Clean
 #>
+
+param([switch]$Clean)
 
 $ErrorActionPreference = "Stop"
 
@@ -28,6 +37,9 @@ if (-not $PyInstaller) {
 }
 
 Write-Host "Running PyInstaller ($PyInstaller)..."
-& $PyInstaller --noconfirm --clean (Join-Path $Root "wosutil.spec")
+$PyInstallerArgs = @("--noconfirm")
+if ($Clean) { $PyInstallerArgs += "--clean" }
+$PyInstallerArgs += (Join-Path $Root "wosutil.spec")
+& $PyInstaller @PyInstallerArgs
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
 Write-Host "Done: $(Join-Path $Root 'dist\WosUtil.exe')"

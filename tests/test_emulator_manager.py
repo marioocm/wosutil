@@ -353,9 +353,10 @@ class TestForceRestartEmulator(unittest.TestCase):
         with (
             patch("wosutil.emulator.emulator_manager.check_emulator_health", return_value=False),
             patch("wosutil.emulator.emulator_manager._connect_adb_device"),
-            patch("wosutil.emulator.emulator_manager.time.sleep"),
+            patch("wosutil.emulator.emulator_manager.time") as fake_time,
             patch.object(self.runtime.stop_signal, "wait", return_value=False),
         ):
+            fake_time.time.side_effect = [0.0, 0.0, 2.0]
             result = force_restart_emulator(self.session, boot_timeout=1)
 
         self.assertFalse(result)
