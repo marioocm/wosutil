@@ -2,9 +2,13 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main"]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -14,16 +18,19 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install package with dev dependencies
-        run: pip install -e ".[dev]"
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --locked --extra dev
       - name: Lint with ruff
-        run: ruff check .
+        run: uv run ruff check .
       - name: Format check with ruff
-        run: ruff format --check .
+        run: uv run ruff format --check .
       - name: Typecheck with mypy
-        run: mypy src/wosutil/
+        run: uv run mypy src/wosutil/
       - name: Run tests with pytest
-        run: pytest
+        run: uv run pytest
 
   windows:
     runs-on: windows-latest
@@ -32,20 +39,38 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install package with dev dependencies
-        run: pip install -e ".[dev]"
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --locked --extra dev
       - name: Run tests with pytest
-        run: pytest
+        run: uv run pytest
+
+  build-windows:
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --locked --extra dev
       - name: Build the Windows executable
         run: .\scripts\build.ps1
       - name: Upload the Windows executable
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: WosUtil-windows
           path: dist/WosUtil.exe
           if-no-files-found: error
 
-  linux:
+  build-linux:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -53,17 +78,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 libwebkit2gtk-4.1-0
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
       - name: Install package in a system-site-packages venv
         run: |
-          /usr/bin/python3 -m venv --system-site-packages .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev]"
+          uv venv --system-site-packages --python /usr/bin/python3 .venv
+          uv sync --locked --extra dev
       - name: Build the Linux binary
         run: ./scripts/build.sh
       - name: Upload the Linux binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: WosUtil-linux
           path: dist/WosUtil
           if-no-files-found: error
-
